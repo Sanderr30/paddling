@@ -1,0 +1,27 @@
+[project]
+name = "paddling-bot"
+version = "0.1.0"
+description = "Paddling Telegram-бот — Aiogram 3.x"
+requires-python = ">=3.11"
+dependencies = [
+    "paddling-app",
+    "aiogram>=3.7",
+    "pydantic-settings>=2.4",
+]
+
+# Переиспользуем domain/application слои из app/ как локальную workspace-зависимость
+[tool.uv.sources]
+paddling-app = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["bot"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+]

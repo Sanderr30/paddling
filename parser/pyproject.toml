@@ -1,0 +1,30 @@
+[project]
+name = "paddling-parser"
+version = "0.1.0"
+description = "Paddling парсеры новостей — BeautifulSoup4 + HTTPX"
+requires-python = ">=3.11"
+dependencies = [
+    "paddling-app",
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.2",
+    "pydantic-settings>=2.4",
+]
+
+# Переиспользуем domain/application слои из app/ как локальную workspace-зависимость
+[tool.uv.sources]
+paddling-app = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["parser"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "respx>=0.21",
+]

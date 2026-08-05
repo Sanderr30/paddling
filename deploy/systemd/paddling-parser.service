@@ -1,0 +1,13 @@
+[Unit]
+Description=Paddling news parser service
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=paddling
+WorkingDirectory=/srv/paddling/parser
+EnvironmentFile=/srv/paddling/.env
+ExecStart=/usr/local/bin/uv run --project /srv/paddling/parser python -m parser.main
+
+# Запускается по расписанию через paddling-parser.timer (или через cron),
+# а не как постоянно работающий процесс.

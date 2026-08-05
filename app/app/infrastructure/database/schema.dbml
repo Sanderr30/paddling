@@ -1,0 +1,52 @@
+Project paddling {
+  database_type: 'PostgreSQL'
+}
+
+Enum news_category {
+  competitions
+  gear
+  water_levels
+  routes
+  general
+}
+
+Table sources {
+  id uuid [primary key, note: 'surrogate key, генерируется в domain (uuid4) до записи в БД']
+  name varchar [not null]
+  slug varchar [not null, unique, note: 'см. domain.value_objects.Slug']
+  base_url varchar [not null, unique, note: 'см. domain.value_objects.Url']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    slug [unique]
+    base_url [unique]
+    is_active
+  }
+
+  Note: 'Источник (сайт/канал), который обходит parser/. См. domain.entities.Source.'
+}
+
+Table news {
+  id uuid [primary key]
+  title varchar [not null]
+  url varchar [not null, unique, note: 'ключ дедупликации, см. INewsRepository.get_by_url']
+  source_id uuid [not null]
+  category news_category [not null]
+  published_at timestamptz [not null, note: 'когда опубликовано на сайте-источнике']
+  summary text [not null, default: '']
+  image_url varchar
+  fetched_at timestamptz [not null, default: `now()`, note: 'когда наш parser впервые сохранил новость']
+  updated_at timestamptz [not null, default: `now()`]
+  is_published boolean [not null, default: false, note: 'флаг модерации, см. News.publish()/unpublish()']
+
+  indexes {
+    (is_published, published_at) [note: 'под INewsRepository.list_published(): фильтр + сортировка']
+    category
+  }
+
+  Note: 'Новость, полученная от одного из Source. См. domain.entities.News.'
+}
+
+Ref: news.source_id > sources.id [delete: restrict]

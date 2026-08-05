@@ -1,0 +1,15 @@
+[Unit]
+Description=Paddling FastAPI backend
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=paddling
+WorkingDirectory=/srv/paddling/app
+EnvironmentFile=/srv/paddling/.env
+ExecStart=/usr/local/bin/uv run --project /srv/paddling/app uvicorn app.main:app --host ${APP_HOST} --port ${APP_PORT}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

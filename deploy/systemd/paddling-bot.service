@@ -1,0 +1,15 @@
+[Unit]
+Description=Paddling Telegram bot (aiogram)
+After=network.target
+
+[Service]
+Type=simple
+User=paddling
+WorkingDirectory=/srv/paddling/bot
+EnvironmentFile=/srv/paddling/.env
+ExecStart=/usr/local/bin/uv run --project /srv/paddling/bot python -m bot.main
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

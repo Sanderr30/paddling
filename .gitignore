@@ -1,0 +1,41 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Виртуальные окружения / uv ---
+.venv/
+venv/
+# uv.lock коммитим намеренно — для воспроизводимых сборок
+
+# --- Переменные окружения / секреты ---
+.env
+.env.*
+!.env.example
+
+# --- Логи и рантайм ---
+*.log
+logs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# --- База данных / бэкапы ---
+*.sql
+*.dump
+/deploy/backups/
+
+# --- IDE / ОС ---
+.vscode/
+.idea/
+.DS_Store
+*.dbdiagram  # состояние холста расширения dbdiagram для VS Code, не часть схемы
+
+# --- Frontend (если появится сборка Tailwind/Node) ---
+node_modules/
+app/app/presentation/web/static/css/*.min.css
