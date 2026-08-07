@@ -2,20 +2,18 @@ package ru.egorov.paddling.application.abstractions;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import ru.egorov.paddling.domain.entities.News;
 import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.Url;
+import ru.egorov.paddling.domain.model.id.NewsId;
 
 public interface NewsRepository {
 
-    void add(News news);
+    void saveNews(News news);
 
-    void update(News news);
+    Optional<News> findById(NewsId newsId);
 
-    Optional<News> getById(UUID newsId);
+    Optional<News> findByUrl(Url url);
 
-    Optional<News> getByUrl(Url url);
-
-    List<News> listPublished(NewsCategory category, int limit, int offset);
+    List<News> findPublished(NewsCategory category, int limit, int offset);
 }

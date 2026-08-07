@@ -2,19 +2,17 @@ package ru.egorov.paddling.application.abstractions;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import ru.egorov.paddling.domain.entities.Source;
 import ru.egorov.paddling.domain.model.Slug;
+import ru.egorov.paddling.domain.model.id.SourceId;
 
 public interface SourceRepository {
 
-    void add(Source source);
+    void saveSource(Source source);
 
-    void update(Source source);
+    Optional<Source> findById(SourceId sourceId);
 
-    Optional<Source> getById(UUID sourceId);
+    Optional<Source> findBySlug(Slug slug);
 
-    Optional<Source> getBySlug(Slug slug);
-
-    List<Source> listActive();
+    List<Source> findActive();
 }

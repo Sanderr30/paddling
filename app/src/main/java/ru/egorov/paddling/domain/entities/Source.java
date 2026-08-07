@@ -1,39 +1,42 @@
 package ru.egorov.paddling.domain.entities;
 
 import java.time.Instant;
-import java.util.UUID;
+import lombok.Getter;
+import lombok.Setter;
 import ru.egorov.paddling.domain.Entity;
-import ru.egorov.paddling.domain.exceptions.EmptyValueException;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.model.Slug;
 import ru.egorov.paddling.domain.model.Url;
+import ru.egorov.paddling.domain.model.id.SourceId;
 
-public final class Source extends Entity<UUID> {
+@Getter
+@Setter
+public class Source extends Entity {
 
-    private final String name;
-    private final Slug slug;
-    private final Url baseUrl;
+    private String name;
+    private Slug slug;
+    private Url baseUrl;
     private boolean active;
-    private final Instant createdAt;
+    private Instant createdAt;
 
-    private Source(UUID id, String name, Slug slug, Url baseUrl, boolean active, Instant createdAt) {
-        super(id);
+    protected Source() {
+        super(null);
+    }
+
+    public Source(SourceId sourceId, String name, Slug slug, Url baseUrl) {
+        super(sourceId.idValue());
         if (name == null || name.isBlank()) {
-            throw new EmptyValueException("name");
+            throw new DomainValidationException("Поле 'name' не может быть пустым");
         }
         this.name = name;
         this.slug = slug;
         this.baseUrl = baseUrl;
-        this.active = active;
-        this.createdAt = createdAt;
+        this.active = true;
+        this.createdAt = Instant.now();
     }
 
-    public static Source create(String name, Slug slug, Url baseUrl) {
-        return new Source(UUID.randomUUID(), name, slug, baseUrl, true, Instant.now());
-    }
-
-    public static Source reconstruct(
-            UUID id, String name, Slug slug, Url baseUrl, boolean active, Instant createdAt) {
-        return new Source(id, name, slug, baseUrl, active, createdAt);
+    public SourceId getSourceId() {
+        return new SourceId(getId());
     }
 
     public void activate() {
@@ -42,25 +45,5 @@ public final class Source extends Entity<UUID> {
 
     public void deactivate() {
         this.active = false;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public Slug getSlug() {
-        return slug;
-    }
-
-    public Url getBaseUrl() {
-        return baseUrl;
-    }
-
-    public boolean isActive() {
-        return active;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
     }
 }

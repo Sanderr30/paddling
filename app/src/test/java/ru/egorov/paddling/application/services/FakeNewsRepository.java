@@ -1,4 +1,4 @@
-package ru.egorov.paddling.application.usecases;
+package ru.egorov.paddling.application.services;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -6,38 +6,33 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import ru.egorov.paddling.application.abstractions.NewsRepository;
 import ru.egorov.paddling.domain.entities.News;
 import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.Url;
+import ru.egorov.paddling.domain.model.id.NewsId;
 
 class FakeNewsRepository implements NewsRepository {
 
-    private final Map<UUID, News> byId = new HashMap<>();
+    private final Map<NewsId, News> byId = new HashMap<>();
 
     @Override
-    public void add(News news) {
-        byId.put(news.getId(), news);
+    public void saveNews(News news) {
+        byId.put(news.getNewsId(), news);
     }
 
     @Override
-    public void update(News news) {
-        byId.put(news.getId(), news);
-    }
-
-    @Override
-    public Optional<News> getById(UUID newsId) {
+    public Optional<News> findById(NewsId newsId) {
         return Optional.ofNullable(byId.get(newsId));
     }
 
     @Override
-    public Optional<News> getByUrl(Url url) {
+    public Optional<News> findByUrl(Url url) {
         return byId.values().stream().filter(n -> n.getUrl().equals(url)).findFirst();
     }
 
     @Override
-    public List<News> listPublished(NewsCategory category, int limit, int offset) {
+    public List<News> findPublished(NewsCategory category, int limit, int offset) {
         return byId.values().stream()
                 .filter(News::isPublished)
                 .filter(n -> category == null || n.getCategory() == category)

@@ -1,0 +1,65 @@
+package ru.egorov.paddling.application.services;
+
+import java.util.List;
+import org.springframework.stereotype.Service;
+import ru.egorov.paddling.application.abstractions.NewsRepository;
+import ru.egorov.paddling.application.dto.RawNewsItem;
+import ru.egorov.paddling.domain.entities.News;
+import ru.egorov.paddling.domain.exceptions.shared.EntityNotFoundException;
+import ru.egorov.paddling.domain.model.NewsCategory;
+import ru.egorov.paddling.domain.model.id.NewsId;
+import ru.egorov.paddling.domain.model.id.SourceId;
+
+@Service
+public class NewsService {
+
+    private final NewsRepository newsRepository;
+
+    public NewsService(NewsRepository newsRepository) {
+        this.newsRepository = newsRepository;
+    }
+
+    public News saveParsedNews(RawNewsItem rawItem, SourceId sourceId) {
+        var existing = newsRepository.findByUrl(rawItem.url());
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        News news = new News(
+                NewsId.newId(),
+                rawItem.title(),
+                rawItem.url(),
+                sourceId,
+                rawItem.category(),
+                rawItem.publishedAt(),
+                rawItem.summary(),
+                rawItem.imageUrl());
+        // MVP: без модерации — всё, что нашёл парсер, сразу видно на сайте/в API.
+        news.publish();
+        newsRepository.saveNews(news);
+        return news;
+    }
+
+    public List<News> listPublishedNews(NewsCategory category, int limit, int offset) {
+        return newsRepository.findPublished(category, limit, offset);
+    }
+
+    public News publishNews(NewsId newsId) {
+        News news = findNewsOrThrow(newsId);
+        news.publish();
+        newsRepository.saveNews(news);
+        return news;
+    }
+
+    public News unpublishNews(NewsId newsId) {
+        News news = findNewsOrThrow(newsId);
+        news.unpublish();
+        newsRepository.saveNews(news);
+        return news;
+    }
+
+    private News findNewsOrThrow(NewsId newsId) {
+        return newsRepository.findById(newsId)
+                .orElseThrow(() -> new EntityNotFoundException("Новость " + newsId.idValue() + " не найдена"));
+    }
+}

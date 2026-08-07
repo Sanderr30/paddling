@@ -1,7 +1,7 @@
 package ru.egorov.paddling.domain.model;
 
 import java.util.regex.Pattern;
-import ru.egorov.paddling.domain.exceptions.InvalidSlugException;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 
 public record Slug(String value) {
 
@@ -9,7 +9,7 @@ public record Slug(String value) {
 
     public Slug {
         if (value == null || !SLUG_PATTERN.matcher(value).matches()) {
-            throw new InvalidSlugException(String.valueOf(value));
+            throw new DomainValidationException("Невалидный slug: '" + value + "'");
         }
     }
 

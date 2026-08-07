@@ -5,14 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import ru.egorov.paddling.domain.exceptions.EmptyValueException;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.model.Slug;
 import ru.egorov.paddling.domain.model.Url;
+import ru.egorov.paddling.domain.model.id.SourceId;
 
 class SourceTest {
 
     private Source makeSource(String name) {
-        return Source.create(name, new Slug("rafting-ru"), new Url("https://rafting.ru"));
+        return new Source(SourceId.newId(), name, new Slug("rafting-ru"), new Url("https://rafting.ru"));
     }
 
     @Test
@@ -31,6 +32,6 @@ class SourceTest {
 
     @Test
     void rejectsEmptyName() {
-        assertThrows(EmptyValueException.class, () -> makeSource("   "));
+        assertThrows(DomainValidationException.class, () -> makeSource("   "));
     }
 }

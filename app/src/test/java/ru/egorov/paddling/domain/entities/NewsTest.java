@@ -7,19 +7,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import ru.egorov.paddling.domain.exceptions.EmptyValueException;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.Url;
+import ru.egorov.paddling.domain.model.id.NewsId;
+import ru.egorov.paddling.domain.model.id.SourceId;
 
 class NewsTest {
 
     private News makeNews(String title) {
-        return News.create(
+        return new News(
+                NewsId.newId(),
                 title,
                 new Url("https://rafting.ru/news/1"),
-                UUID.randomUUID(),
+                SourceId.newId(),
                 NewsCategory.ROUTES,
                 Instant.now(),
                 null,
@@ -42,7 +44,7 @@ class NewsTest {
 
     @Test
     void rejectsEmptyTitle() {
-        assertThrows(EmptyValueException.class, () -> makeNews("   "));
+        assertThrows(DomainValidationException.class, () -> makeNews("   "));
     }
 
     @Test

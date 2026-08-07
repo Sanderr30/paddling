@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import ru.egorov.paddling.domain.exceptions.InvalidUrlException;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 
 class UrlTest {
 
@@ -19,7 +19,7 @@ class UrlTest {
     @ParameterizedTest
     @ValueSource(strings = {"not-a-url", "ftp://rafting.ru", "//rafting.ru", ""})
     void rejectsInvalidUrl(String value) {
-        assertThrows(InvalidUrlException.class, () -> new Url(value));
+        assertThrows(DomainValidationException.class, () -> new Url(value));
     }
 
     @Test

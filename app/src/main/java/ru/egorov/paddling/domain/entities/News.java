@@ -1,38 +1,48 @@
 package ru.egorov.paddling.domain.entities;
 
 import java.time.Instant;
-import java.util.UUID;
+import lombok.Getter;
+import lombok.Setter;
 import ru.egorov.paddling.domain.Entity;
-import ru.egorov.paddling.domain.exceptions.EmptyValueException;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.Url;
+import ru.egorov.paddling.domain.model.id.NewsId;
+import ru.egorov.paddling.domain.model.id.SourceId;
 
-public final class News extends Entity<UUID> {
+@Getter
+@Setter
+public class News extends Entity {
 
-    private final String title;
-    private final Url url;
-    private final UUID sourceId;
-    private final NewsCategory category;
-    private final Instant publishedAt;
-    private final String summary;
-    private final Url imageUrl;
-    private final Instant fetchedAt;
+    private String title;
+    private Url url;
+    // Только id источника (не Source целиком через @ManyToOne) — намеренно,
+    // чтобы не словить N+1, как Car.carModel в car dealership без
+    // @Fetch(FetchMode.JOIN)/@EntityGraph.
+    private SourceId sourceId;
+    private NewsCategory category;
+    private Instant publishedAt;
+    private String summary;
+    private Url imageUrl;
+    private Instant fetchedAt;
     private boolean published;
 
-    private News(
-            UUID id,
+    protected News() {
+        super(null);
+    }
+
+    public News(
+            NewsId newsId,
             String title,
             Url url,
-            UUID sourceId,
+            SourceId sourceId,
             NewsCategory category,
             Instant publishedAt,
             String summary,
-            Url imageUrl,
-            Instant fetchedAt,
-            boolean published) {
-        super(id);
+            Url imageUrl) {
+        super(newsId.idValue());
         if (title == null || title.isBlank()) {
-            throw new EmptyValueException("title");
+            throw new DomainValidationException("Поле 'title' не может быть пустым");
         }
         this.title = title;
         this.url = url;
@@ -41,35 +51,12 @@ public final class News extends Entity<UUID> {
         this.publishedAt = publishedAt;
         this.summary = summary == null ? "" : summary;
         this.imageUrl = imageUrl;
-        this.fetchedAt = fetchedAt;
-        this.published = published;
+        this.fetchedAt = Instant.now();
+        this.published = false;
     }
 
-    public static News create(
-            String title,
-            Url url,
-            UUID sourceId,
-            NewsCategory category,
-            Instant publishedAt,
-            String summary,
-            Url imageUrl) {
-        return new News(
-                UUID.randomUUID(), title, url, sourceId, category, publishedAt, summary, imageUrl,
-                Instant.now(), false);
-    }
-
-    public static News reconstruct(
-            UUID id,
-            String title,
-            Url url,
-            UUID sourceId,
-            NewsCategory category,
-            Instant publishedAt,
-            String summary,
-            Url imageUrl,
-            Instant fetchedAt,
-            boolean published) {
-        return new News(id, title, url, sourceId, category, publishedAt, summary, imageUrl, fetchedAt, published);
+    public NewsId getNewsId() {
+        return new NewsId(getId());
     }
 
     public void publish() {
@@ -78,41 +65,5 @@ public final class News extends Entity<UUID> {
 
     public void unpublish() {
         this.published = false;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public Url getUrl() {
-        return url;
-    }
-
-    public UUID getSourceId() {
-        return sourceId;
-    }
-
-    public NewsCategory getCategory() {
-        return category;
-    }
-
-    public Instant getPublishedAt() {
-        return publishedAt;
-    }
-
-    public String getSummary() {
-        return summary;
-    }
-
-    public Url getImageUrl() {
-        return imageUrl;
-    }
-
-    public Instant getFetchedAt() {
-        return fetchedAt;
-    }
-
-    public boolean isPublished() {
-        return published;
     }
 }
