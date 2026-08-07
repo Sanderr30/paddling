@@ -8,8 +8,13 @@ spring:
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: validate
+      # Схему теперь ведёт Liquibase (см. spring.liquibase ниже и
+      # db/changelog/) — Hibernate её больше не проверяет и не создаёт,
+      # чтобы не было двух источников правды о структуре БД.
+      ddl-auto: none
     show-sql: true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
 
 server:
   port: 8081

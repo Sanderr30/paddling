@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/001-create-sources-and-news-tables.sql
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/002-seed-sources.sql
+      relativeToChangelogFile: false

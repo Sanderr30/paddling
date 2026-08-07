@@ -5,10 +5,8 @@ from datetime import datetime, timezone
 
 from bs4 import BeautifulSoup
 
-from app.application.dto import RawNewsItem
-from app.application.interfaces import INewsSource
-from app.domain.value_objects import NewsCategory, Url
 from parser.infrastructure import build_http_client
+from parser.models import NewsCategory, RawNewsItem
 
 NEWS_URL = "http://rusraftfed.ru/category/novosti-raftinga/"
 
@@ -43,7 +41,7 @@ def _parse_date(text: str) -> datetime:
     return datetime(year, month, day, tzinfo=timezone.utc)
 
 
-def _extract_image_url(card) -> Url | None:
+def _extract_image_url(card) -> str | None:
     image_tag = card.find("div", class_="over_new_img")
     if image_tag is None or not image_tag.get("style"):
         return None
@@ -52,7 +50,7 @@ def _extract_image_url(card) -> Url | None:
     if match is None:
         return None
 
-    return Url(match.group(1).strip("'\""))
+    return match.group(1).strip("'\"")
 
 
 def _parse_html(html: str) -> list[RawNewsItem]:
@@ -86,7 +84,7 @@ def _parse_html(html: str) -> list[RawNewsItem]:
         items.append(
             RawNewsItem(
                 title=title,
-                url=Url(link["href"]),
+                url=link["href"],
                 category=_guess_category(f"{title} {summary}"),
                 published_at=_parse_date(date_span.get_text(strip=True)),
                 summary=summary,
@@ -97,7 +95,11 @@ def _parse_html(html: str) -> list[RawNewsItem]:
     return items
 
 
-class RusRaftFedNewsSource(INewsSource):
+# Без общей абстрактной базы (была INewsSource из app/, теперь удалённого
+# Python-ядра) — источник у нас пока один, заводить интерфейс ради одной
+# реализации смысла нет. Единственное общее требование — async
+# fetch_latest() -> list[RawNewsItem], закреплено соглашением в main.py.
+class RusRaftFedNewsSource:
     async def fetch_latest(self) -> list[RawNewsItem]:
         async with build_http_client() as client:
             response = await client.get(NEWS_URL)

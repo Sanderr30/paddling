@@ -4,22 +4,28 @@
 
 ## Стек технологий
 
-- **Бэкенд**: **Java 21 (Gradle)** — планируется Spring Boot, луковая
-  архитектура (см. ниже). До 2026-08-07 бэкенд был на Python/FastAPI —
+- **Бэкенд**: **Java 21 / Spring Boot (Gradle)**, луковая архитектура (см.
+  ниже), схема БД — Liquibase. До 2026-08-07 бэкенд был на Python/FastAPI —
   решили перейти на Java, история осталась в git (`git log app/`).
-- **Telegram-бот**: Python (Aiogram 3.x) — пока ходит в бэкенд по HTTP
-  API (общего Python-ядра с бэкендом больше нет, т.к. бэкенд не на Python).
-- **Парсеры**: Python (BeautifulSoup4, HTTPX) — та же история, будут
-  сохранять новости через HTTP API бэкенда. ⚠️ Сейчас `parser/`
-  **нерабочий** — ждёт, пока у Java-бэкенда появится API (см.
+- **Telegram-бот**: Python (Aiogram 3.x) — пока не начат; будет ходить в
+  бэкенд по HTTP API (общего Python-ядра с бэкендом больше нет, т.к.
+  бэкенд не на Python).
+- **Парсеры**: Python (BeautifulSoup4, HTTPX) — ходят в Java-бэкенд по
+  HTTP (`GET /api/sources`, `POST /api/news`), Postgres напрямую не
+  трогают. Полностью рабочий, проверен вживую на реальном источнике (см.
   [parser/README.md](parser/README.md)).
-- **База данных**: PostgreSQL
+- **База данных**: PostgreSQL. Схему создаёт и ведёт сам Java-бэкенд
+  (Liquibase, `app/src/main/resources/db/changelog/`) — на новом
+  сервере/CI достаточно пустой БД, ничего вручную прогонять не нужно.
 - **Фронтенд**: HTML5 + Tailwind CSS + Vanilla JS / Alpine.js. Раньше
   рендерился сервером через Jinja2 в составе FastAPI; с переходом на Java
-  будет пересобран отдельно (Thymeleaf на бэкенде или отдаваться статикой).
+  будет пересобран отдельно (Thymeleaf на бэкенде или отдаваться статикой)
+  — пока не начат.
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
   `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
   production** — только локально, для разработки (см. ниже).
+  ⚠️ `deploy/systemd/paddling-app.service` и `deploy/nginx/paddling.conf`
+  всё ещё описывают Python/FastAPI-версию, не переписаны под Java.
 
 Подробности архитектуры — в [docs/architecture.md](docs/architecture.md).
 
@@ -27,13 +33,13 @@
 
 ```
 paddling/
-├── app/            # Бэкенд на Java/Gradle — луковая архитектура (domain/application готовы, infrastructure/presentation в работе)
-├── bot/             # Telegram-бот (Aiogram, Python) — будет ходить в app/ по HTTP
-├── parser/          # Парсеры новостей (BS4 + HTTPX, Python) — будет ходить в app/ по HTTP; сейчас нерабочий
-├── deploy/           # Nginx, systemd, скрипты бэкапа/восстановления БД
-├── docs/             # Документация
-├── docker-compose.yml # ТОЛЬКО для локальной разработки (Postgres), в production не участвует
-└── pyproject.toml    # Корень uv workspace — теперь только bot/ и parser/, app/ вне uv (Gradle)
+├── app/               # Бэкенд на Java/Gradle/Spring Boot — луковая архитектура, полностью рабочий
+├── bot/                # Telegram-бот (Aiogram, Python) — не начат
+├── parser/             # Парсеры новостей (BS4 + HTTPX, Python) — полностью рабочий, ходит в app/ по HTTP
+├── deploy/              # Nginx, systemd, скрипты бэкапа/восстановления БД (ещё Python-эпохи)
+├── docs/                # Документация
+├── docker-compose.yml  # ТОЛЬКО для локальной разработки (Postgres), в production не участвует
+└── pyproject.toml       # Корень uv workspace — теперь только bot/ и parser/, app/ вне uv (Gradle)
 ```
 
 `bot` и `parser` — члены единого [uv](https://docs.astral.sh/uv/) workspace
@@ -52,8 +58,11 @@ Gradle-проект, свой билд-инструмент, в uv workspace н�
 ```bash
 # --- Бэкенд (Java) ---
 cd app
-./gradlew test        # domain/application уже готовы и протестированы
-# ./gradlew bootRun    # появится, когда добавим Spring Boot + infrastructure/presentation
+./gradlew test        # юнит-тесты, офлайн, без БД
+cd ..
+docker compose up -d  # локальный Postgres
+cd app
+./gradlew bootRun     # схему создаёт Liquibase сам, на порту 8081
 
 # --- Python-пакеты (bot/parser) ---
 cd ..
@@ -62,26 +71,25 @@ uv sync
 # Скопировать и заполнить переменные окружения
 cp .env.example .env
 
-# Поднять локальный Postgres (только для разработки — не production!)
-docker compose up -d
-
-# Запустить телеграм-бота
-uv run --package paddling-bot python -m bot.main
-
-# Запустить парсер вручную (сейчас нерабочий, см. parser/README.md)
+# Запустить парсер вручную (бэкенд должен быть поднят — см. выше)
 uv run --package paddling-parser python -m parser.main
+
+# Телеграм-бот пока не реализован
 ```
 
 ## Статус
 
-- **Java-бэкенд** (`app/`): `domain/` + `application/` написаны,
-  скомпилированы и протестированы (30 тестов). `infrastructure/`
-  (персистентность) и `presentation/` (REST API) ещё не написаны —
-  сейчас это не работающий сервис, а только бизнес-логика.
+- **Java-бэкенд** (`app/`): полностью рабочий. `domain/` + `application/`
+  + `infrastructure/persistence/` (Spring Data JPA) + `presentation/`
+  (Spring REST) написаны и протестированы (32 юнит-теста + 1
+  интеграционный на реальном Postgres). Схему БД ведёт сам, через
+  Liquibase — не зависит от следов старой Python/Alembic-эпохи.
+  Публичный HTTP API: `GET/POST /api/news`, `POST /api/news/{id}/publish`
+  `|/unpublish`, `GET /api/sources`. Авторизации пока нет — открыт всем.
 - **Python-бэкенд** (был в `app/` до 2026-08-07): полностью рабочая версия
   (use cases, БД, API, web-страница) осталась в истории git, см.
   `git log --oneline` и коммит "Полностью рабочий Python-бэкенд...".
-- **`parser/`**: логика парсинга rusraftfed.ru была реально протестирована
-  на живом сайте и Postgres на Python-версии; сейчас нерабочий, ждёт
-  HTTP API от Java-бэкенда.
+- **`parser/`**: полностью рабочий. Ходит в Java-бэкенд по HTTP, проверен
+  вживую на реальном rusraftfed.ru — находит новости, шлёт их через
+  `POST /api/news`, дедуп по `url` подтверждён сквозным прогоном.
 - **`bot/`**: ещё не начат.

@@ -12,7 +12,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 class ParserSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_REPO_ROOT / ".env", extra="ignore")
 
-    database_url: str
+    # Java-бэкенд (app/, Spring Boot). Парсер больше не ходит в Postgres
+    # напрямую — только через HTTP API (GET /api/sources, POST /api/news).
+    backend_base_url: str = "http://localhost:8081"
     parser_request_timeout: float = 15.0
     parser_user_agent: str = "PaddlingBot/1.0"
 

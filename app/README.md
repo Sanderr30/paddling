@@ -11,8 +11,9 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (30 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (32 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
+./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
 ```
 
@@ -60,13 +61,23 @@ docker compose up -d        # из корня репозитория — под�
 
 ## `application/`
 
-- **`abstractions/`** — `NewsRepository`, `SourceRepository`, `NewsSource`
-  (для парсера), `Notifier` (для бота). `save<Entity>()` — один
-  метод-upsert.
-- **`dto/RawNewsItem.java`** — сырые данные от парсера, `record`.
+- **`abstractions/`** — `NewsRepository`, `SourceRepository`, `Notifier`
+  (для бота, пока не реализован — `bot/` не начат). `save<Entity>()` —
+  один метод-upsert. ⚠️ **`NewsSource` (был здесь) удалён 2026-08-07** —
+  это была pull-абстракция (`fetchLatest()`), спроектированная под
+  Python-эпоху, когда парсер жил в том же процессе, что и бэкенд.
+  Реальная архитектура вышла push: `parser/` (Python) сам ходит сюда по
+  HTTP (`POST /api/news`), а не Java тянет данные из `parser/`. Держать
+  неиспользуемый интерфейс, описывающий не ту модель, было бы вводящим
+  в заблуждение.
+- **`dto/RawNewsItem.java`** — то, что прислал парсер, `record`.
 - **`services/NewsService.java`** — один сервис, несколько методов
   (`saveParsedNews`, `listPublishedNews`, `publishNews`, `unpublishNews`).
   `@Service`, синхронный (без async/await).
+- **`services/SourceService.java`** — `listActiveSources()`, тонкая
+  обёртка над `SourceRepository.findActive()`. Нужен для симметрии с
+  `NewsController` → `NewsService`: `SourceController` тоже ходит через
+  сервис, а не напрямую в repository-порт.
 
 ## `infrastructure/persistence/` — Spring Data JPA слой
 
@@ -81,6 +92,46 @@ docker compose up -d        # из корня репозитория — под�
   (`PageRequest.of(offset / limit, limit)`) — предполагается, что offset
   кратен limit (постраничная выдача); произвольный offset так не
   поддержать без ручного `LIMIT/OFFSET` в `@Query`.
+
+## `db/changelog/` — Liquibase-миграции (схему теперь ведёт Java)
+
+⚠️ **Реальная находка (2026-08-07)**: до этого таблицы `sources`/`news`
+существовали только потому, что их когда-то создал Python/Alembic — у
+Java-приложения не было **своих** миграций. `ddl-auto: validate` требует,
+чтобы схема уже существовала; на новом сервере/CI с пустой БД `bootRun`
+просто упал бы. Закрыто: `spring-boot-starter-liquibase` +
+`db/changelog/db.changelog-master.yaml`, `ddl-auto` переключён с
+`validate` на `none` (Liquibase — единственный источник правды о схеме,
+Hibernate её больше не проверяет и не создаёт).
+
+- **`001-create-sources-and-news-tables.sql`** — тот же DDL, что раньше
+  был в Alembic-миграции `b0682207d532` (таблицы, индексы, FK
+  `news.source_id → sources.id ON DELETE RESTRICT`), **кроме одного
+  сознательного отличия**: enum `news_category` создаётся сразу с
+  верхним регистром значений (`COMPETITIONS`, ...). В Python-эпоху был
+  строчный, потом переименован вручную из-за конфликта с Hibernate (см.
+  раздел `domain/` выше) — переигрывать эту историю в новом источнике
+  правды смысла нет.
+- **`002-seed-sources.sql`** — оба источника (`rusraftfed`,
+  `skitalets-vodnyy-turizm`) с теми же `id`, что были в старых
+  Alembic-сидах — на существующей dev-БД это позволило сохранить
+  `news.source_id` без переливки данных.
+- Формат — "formatted SQL" (`--liquibase formatted sql` +
+  `--changeset author:id`), не декларативный YAML/XML — ради точного
+  контроля над DDL (нативный Postgres enum плохо ложится на абстрактные
+  change types) и читаемости диффа для тех, кто знает SQL, но не
+  Liquibase.
+
+**Проверено дважды, по-настоящему, не только `bootRun` без ошибок:**
+1. Одноразовый Postgres-контейнер с нуля (`docker run` на отдельном
+   порту, никогда не видел ни одной миграции) — `bootRun` поднял схему
+   с нуля, `GET /api/news` вернул `[]`, оба источника засеяны. Это и
+   есть тот сценарий "новый сервер/CI", ради которого всё затевалось.
+2. Реальная dev-БД: слепок `news` (`pg_dump --data-only`) → снесли
+   volume → подняли Postgres с нуля → `bootRun` (Liquibase создал схему
+   и сиды) → восстановили 6 строк новостей из слепка. `./gradlew test
+   integrationTest` — всё зелёное на пересозданной вручную-через-Liquibase
+   БД.
 
 ## Реально проверено на живом Postgres (не только `ddl-auto=validate`)
 
@@ -106,17 +157,33 @@ embeddable `Url`/`Slug`, `SourceIdConverter`, нативный Postgres enum —
   `CarCatalogController` — конструктор через Lombok, не вручную, в отличие
   от `application/services/`, где у вас и у нас конструкторы явные).
   `GET /api/news` (query-параметры `category`/`limit`/`offset`),
+  **`POST /api/news`** (ingest — сюда пишет `parser/`, см. ниже),
   `POST /api/news/{newsId}/publish`, `POST /api/news/{newsId}/unpublish`.
   Без `/v1`-префикса — короче, чем в Python-версии, ближе к вашему
   `/api/catalog`.
-- **`dto/response/news/NewsResponse.java`** — плоский `@Data`-DTO
-  (`id`, `title`, `url`, `category`, `publishedAt`, `summary`, `imageUrl`,
-  `published`), как ваш `CarResponse`.
-- **`mappers/NewsWebMapper.java`** — **MapStruct** (`@Mapper(componentModel
-  = "spring")`), как ваш `CarWebMapper`, не ручной маппинг. `category`
-  явно замаплен на `category.value` (`NewsCategory.getValue()`, строчными
-  — `"routes"`), а не на дефолтный `Enum.name()` (`"ROUTES"`) — иначе JSON
-  API отдавал бы капсом.
+- **`controllers/SourceController.java`** — `GET /api/sources`, только
+  чтение, только активные (`SourceService.listActiveSources()`). Нужен
+  `parser/`, чтобы узнать, что парсить и какой `sourceId` подставлять в
+  ingest. Полноценного CRUD для источников нет — заводятся
+  Liquibase-миграцией (`db/changelog/002-seed-sources.sql`), не через API;
+  этого достаточно, пока источников два и добавляются они редко.
+- **`dto/request/news/NewsIngestRequest.java`** — тело `POST /api/news`
+  (`title`, `url`, `category`, `publishedAt`, `summary`, `imageUrl`,
+  `sourceId`). `category` — обычная строка вида `"GEAR"` (`Enum.name()`),
+  как и в query-параметре `GET /api/news?category=`.
+- **`dto/response/news/NewsResponse.java`**, **`dto/response/source/SourceResponse.java`**
+  — плоские `@Data`-DTO, как ваш `CarResponse`.
+- **`mappers/NewsWebMapper.java`**, **`mappers/SourceWebMapper.java`** —
+  **MapStruct** (`@Mapper(componentModel = "spring")`), как ваш
+  `CarWebMapper`, не ручной маппинг. `category` в `NewsResponse` явно
+  замаплен на `category.value` (`NewsCategory.getValue()`, строчными —
+  `"routes"`), а не на дефолтный `Enum.name()` (`"ROUTES"`) — иначе GET
+  отдавал бы капсом. ⚠️ Для обратного направления (`NewsIngestRequest →
+  RawNewsItem`, `String → Url`) MapStruct **не** подхватывает
+  канонический конструктор record'а как неявную конвертацию сам по
+  себе — понадобился явный `default Url mapUrl(String value)` в
+  мэппере; тогда MapStruct находит и использует его автоматически, без
+  qualifier'ов в `@Mapping`.
 - **`exceptionhandling/GlobalExceptionHandler.java`** — `@RestControllerAdvice`.
   ⚠️ **Сознательное отличие от референса**: у вас `ExceptionResponse` в
   `presentation/dto/response/shared/` объявлен, но нигде не подключён к
@@ -129,8 +196,10 @@ embeddable `Url`/`Slug`, `SourceIdConverter`, нативный Postgres enum —
 ### Реально поднято и проверено по HTTP (`./gradlew bootRun`)
 
 ```
+GET  /api/sources                 → 2 активных источника (rusraftfed, skitalets)
 GET  /api/news                    → [] или список, category в JSON строчными ("competitions")
 GET  /api/news?category=GEAR      → фильтр работает
+POST /api/news                    → 201, дедуп по url (повторный POST того же url — та же новость, не дубликат)
 POST /api/news/{id}/publish       → 200, реально сохраняется в БД
 POST /api/news/{id}/unpublish     → 200, новость пропадает из GET /api/news
 POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time": "..."}
@@ -139,21 +208,29 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 новостях с rusraftfed.ru (не тестовых данных) — publish → появляется в
 списке, unpublish → пропадает, publish обратно → снова появляется.
 
+`POST /api/news` дополнительно проверен сквозным прогоном настоящего
+`parser/` (Python, HTTP-клиент) против живого `bootRun` — см.
+[../parser/README.md](../parser/README.md#реально-проверено-вживую-2026-08-07):
+6 материалов с rusraftfed.ru, повторный прогон не создал дубликатов.
+
 ## Чего ещё нет
 
-- `parser/` (Python) по-прежнему нерабочий — ждёт HTTP API, который
-  теперь есть (`POST /api/news`?) — пока нет эндпоинта именно для
-  "сохранить спарсенную новость" (`SaveParsedNewsUseCase`/
-  `saveParsedNews`), только publish/unpublish/list. Нужно добавить
-  что-то вроде `POST /api/news/ingest` или отдельный internal-эндпоинт,
-  прежде чем чинить `parser/`.
-- Авторизации по-прежнему нет — `publish`/`unpublish` открыты всем.
+- Авторизации по-прежнему нет — `publish`/`unpublish` и `POST /api/news`
+  открыты всем. `POST /api/news` рассчитан на доверенного клиента
+  (`parser/` в приватной сети), но сейчас это не проверяется никак.
+- CRUD для источников через API — сейчас только `GET /api/sources`
+  (чтение). Новый источник заводится Liquibase-миграцией, не через
+  запрос.
 - `bot/` (Python) не начат.
+- `deploy/systemd/paddling-app.service` и `deploy/nginx/paddling.conf`
+  всё ещё описывают Python/FastAPI-версию — не переписаны под
+  `java -jar`/Spring Boot.
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (30 тестов, `./gradlew test`).
-  `FakeNewsRepository` — in-memory `NewsRepository` для тестов `NewsService`.
+- **`src/test/`** — юнит-тесты, без БД, быстрые (32 теста, `./gradlew test`).
+  `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
+  портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set
   (не входит в обычный `./gradlew test`), запускается через
   `./gradlew integrationTest`.

@@ -3,16 +3,20 @@ package ru.egorov.paddling.presentation.controllers;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.egorov.paddling.application.services.NewsService;
 import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.id.NewsId;
+import ru.egorov.paddling.domain.model.id.SourceId;
+import ru.egorov.paddling.presentation.dto.request.news.NewsIngestRequest;
 import ru.egorov.paddling.presentation.dto.response.news.NewsResponse;
 import ru.egorov.paddling.presentation.mappers.NewsWebMapper;
 
@@ -31,6 +35,16 @@ public class NewsController {
             @RequestParam(defaultValue = "0") int offset) {
         return ResponseEntity.ok(
                 newsWebMapper.toResponseList(newsService.listPublishedNews(category, limit, offset)));
+    }
+
+    // Сюда шлёт parser/ (Python) то, что нашёл на сайте-источнике; sourceId
+    // берётся заранее из GET /api/sources. Дедуп по url и авто-публикация —
+    // внутри NewsService.saveParsedNews (MVP: без модерации).
+    @PostMapping
+    public ResponseEntity<NewsResponse> ingest(@RequestBody NewsIngestRequest request) {
+        var news = newsService.saveParsedNews(
+                newsWebMapper.toRawNewsItem(request), new SourceId(request.sourceId()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(newsWebMapper.toResponse(news));
     }
 
     @PostMapping("/{newsId}/publish")

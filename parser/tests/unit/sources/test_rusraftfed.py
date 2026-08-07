@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.domain.value_objects import NewsCategory
+from parser.models import NewsCategory
 from parser.sources.rusraftfed import _parse_html
 
 _FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "rusraftfed_news.html"

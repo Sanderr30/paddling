@@ -10,11 +10,9 @@ dependencies = [
     "pydantic-settings>=2.4",
 ]
 
-# app/ теперь Java (Spring Boot) — общего Python-ядра больше нет,
-# parser будет сохранять новости через HTTP API вместо прямого вызова
-# use case'ов в процессе. Пока (до готовности Java API) parser/main.py
-# нерабочий — сохранение через SaveParsedNewsUseCase убрано вместе
-# с app/, HTTP-версия ещё не написана.
+# app/ теперь Java (Spring Boot) — общего Python-ядра больше нет.
+# parser ходит в него по HTTP (GET /api/sources, POST /api/news, см.
+# parser/infrastructure/backend_client.py), Postgres напрямую не трогает.
 
 [build-system]
 requires = ["hatchling"]
