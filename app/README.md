@@ -99,14 +99,56 @@ embeddable `Url`/`Slug`, `SourceIdConverter`, нативный Postgres enum —
 контейнер. Часть транзитивных jar'ов `testcontainers-bom` не была в
 офлайн-кэше на момент написания — понадобится сеть, чтобы подключить.
 
+## `presentation/` — Spring REST, реально поднято и проверено по HTTP
+
+- **`controllers/NewsController.java`** — `@RestController
+  @RequestMapping("/api/news") @RequiredArgsConstructor` (как ваш
+  `CarCatalogController` — конструктор через Lombok, не вручную, в отличие
+  от `application/services/`, где у вас и у нас конструкторы явные).
+  `GET /api/news` (query-параметры `category`/`limit`/`offset`),
+  `POST /api/news/{newsId}/publish`, `POST /api/news/{newsId}/unpublish`.
+  Без `/v1`-префикса — короче, чем в Python-версии, ближе к вашему
+  `/api/catalog`.
+- **`dto/response/news/NewsResponse.java`** — плоский `@Data`-DTO
+  (`id`, `title`, `url`, `category`, `publishedAt`, `summary`, `imageUrl`,
+  `published`), как ваш `CarResponse`.
+- **`mappers/NewsWebMapper.java`** — **MapStruct** (`@Mapper(componentModel
+  = "spring")`), как ваш `CarWebMapper`, не ручной маппинг. `category`
+  явно замаплен на `category.value` (`NewsCategory.getValue()`, строчными
+  — `"routes"`), а не на дефолтный `Enum.name()` (`"ROUTES"`) — иначе JSON
+  API отдавал бы капсом.
+- **`exceptionhandling/GlobalExceptionHandler.java`** — `@RestControllerAdvice`.
+  ⚠️ **Сознательное отличие от референса**: у вас `ExceptionResponse` в
+  `presentation/dto/response/shared/` объявлен, но нигде не подключён к
+  `@ExceptionHandler` — доменные исключения улетали бы как сырой 500.
+  Здесь реально связал: `EntityNotFoundException → 404`,
+  `DomainValidationException → 400`, с телом `{message, time}` — та же
+  граница presentation-слоя, что была в Python (`NewsNotFoundError →
+  HTTPException(404)`).
+
+### Реально поднято и проверено по HTTP (`./gradlew bootRun`)
+
+```
+GET  /api/news                    → [] или список, category в JSON строчными ("competitions")
+GET  /api/news?category=GEAR      → фильтр работает
+POST /api/news/{id}/publish       → 200, реально сохраняется в БД
+POST /api/news/{id}/unpublish     → 200, новость пропадает из GET /api/news
+POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time": "..."}
+```
+Публикация/снятие с публикации проверены полным циклом на реальных
+новостях с rusraftfed.ru (не тестовых данных) — publish → появляется в
+списке, unpublish → пропадает, publish обратно → снова появляется.
+
 ## Чего ещё нет
 
-- **`presentation/`** — Spring REST-контроллеры (аналог `GET /news`,
-  `POST /news/{id}/publish` из Python-версии).
-- Spring Boot main-класс (`PaddlingApplication.java`) есть, но без
-  контроллеров приложение пока нечего показывать через HTTP —
-  `bootRun` технически поднимется, но без единого эндпоинта.
-- `parser/` (Python) по-прежнему нерабочий — ждёт HTTP API отсюда.
+- `parser/` (Python) по-прежнему нерабочий — ждёт HTTP API, который
+  теперь есть (`POST /api/news`?) — пока нет эндпоинта именно для
+  "сохранить спарсенную новость" (`SaveParsedNewsUseCase`/
+  `saveParsedNews`), только publish/unpublish/list. Нужно добавить
+  что-то вроде `POST /api/news/ingest` или отдельный internal-эндпоинт,
+  прежде чем чинить `parser/`.
+- Авторизации по-прежнему нет — `publish`/`unpublish` открыты всем.
+- `bot/` (Python) не начат.
 
 ## Тесты
 
