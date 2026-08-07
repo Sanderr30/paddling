@@ -1,4 +1,5 @@
 from app.domain.exceptions.base import DomainError
+from app.domain.exceptions.not_found import NewsNotFoundError
 from app.domain.exceptions.validation import EmptyValueError, InvalidSlugError, InvalidUrlError
 
 __all__ = [
@@ -6,4 +7,5 @@ __all__ = [
     "EmptyValueError",
     "InvalidSlugError",
     "InvalidUrlError",
+    "NewsNotFoundError",
 ]

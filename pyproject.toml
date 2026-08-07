@@ -4,8 +4,6 @@ version = "0.1.0"
 description = "Paddling — агрегатор новостей про рафтинг и каякинг"
 requires-python = ">=3.11"
 
-# Корень репозитория — виртуальный workspace-root, сам по себе не является
-# устанавливаемым пакетом. Реальные пакеты лежат в app/, bot/, parser/.
 [tool.uv]
 package = false
 

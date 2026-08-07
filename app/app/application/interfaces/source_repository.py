@@ -12,6 +12,9 @@ class ISourceRepository(ABC):
     async def add(self, source: Source) -> None: ...
 
     @abstractmethod
+    async def update(self, source: Source) -> None: ...
+
+    @abstractmethod
     async def get_by_id(self, source_id: UUID) -> Source | None: ...
 
     @abstractmethod

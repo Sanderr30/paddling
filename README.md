@@ -11,7 +11,8 @@
 - **Фронтенд**: HTML5 + Tailwind CSS + Vanilla JS / Alpine.js (рендерится
   сервером через Jinja2, отдаётся тем же FastAPI-приложением)
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
-  `pg_dump` по cron, Nginx как реверс-прокси
+  `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
+  production** — только локально, для разработки (см. ниже).
 
 Подробности архитектуры — в [docs/architecture.md](docs/architecture.md).
 
@@ -24,6 +25,7 @@ paddling/
 ├── parser/          # Парсеры новостей (BS4 + HTTPX), переиспользуют domain/application из app/
 ├── deploy/           # Nginx, systemd, скрипты бэкапа/восстановления БД
 ├── docs/             # Документация
+├── docker-compose.yml # ТОЛЬКО для локальной разработки (Postgres), в production не участвует
 └── pyproject.toml    # Корень uv workspace
 ```
 
@@ -45,6 +47,12 @@ uv sync
 
 # Скопировать и заполнить переменные окружения
 cp .env.example .env
+
+# Поднять локальный Postgres (только для разработки — не production!)
+docker compose up -d
+
+# Прогнать миграции
+cd app && uv run alembic upgrade head && cd ..
 
 # Запустить backend
 uv run --package paddling-app uvicorn app.main:app --reload

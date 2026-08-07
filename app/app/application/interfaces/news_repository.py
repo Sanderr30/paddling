@@ -12,6 +12,9 @@ class INewsRepository(ABC):
     async def add(self, news: News) -> None: ...
 
     @abstractmethod
+    async def update(self, news: News) -> None: ...
+
+    @abstractmethod
     async def get_by_id(self, news_id: UUID) -> News | None: ...
 
     @abstractmethod

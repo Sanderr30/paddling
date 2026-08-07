@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: paddling-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-paddling}
+      POSTGRES_USER: ${POSTGRES_USER:-paddling}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - paddling_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-paddling} -d ${POSTGRES_DB:-paddling}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  paddling_postgres_data:

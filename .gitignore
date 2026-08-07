@@ -39,3 +39,8 @@ htmlcov/
 # --- Frontend (если появится сборка Tailwind/Node) ---
 node_modules/
 app/app/presentation/web/static/css/*.min.css
+
+# --- Java / Gradle (app-java/ — экспериментальный порт бэкенда) ---
+# build/ уже покрыт правилом выше; .gradle/ — локальный кэш проекта (не глобальный ~/.gradle)
+.gradle/
+*.class
