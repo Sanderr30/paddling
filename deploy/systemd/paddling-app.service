@@ -1,3 +1,8 @@
+# УСТАРЕЛО (2026-08-07): app/ перешёл с Python/FastAPI на Java/Spring Boot.
+# ExecStart ниже — из Python-эпохи, рабочим не является. Переписать, когда
+# в app/ появится Spring Boot bootJar (скорее всего:
+# ExecStart=/usr/bin/java -jar /srv/paddling/app/build/libs/app.jar).
+
 [Unit]
 Description=Paddling FastAPI backend
 After=network.target postgresql.service

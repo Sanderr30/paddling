@@ -4,16 +4,17 @@ version = "0.1.0"
 description = "Paddling парсеры новостей — BeautifulSoup4 + HTTPX"
 requires-python = ">=3.11"
 dependencies = [
-    "paddling-app",
     "httpx>=0.27",
     "beautifulsoup4>=4.12",
     "lxml>=5.2",
     "pydantic-settings>=2.4",
 ]
 
-# Переиспользуем domain/application слои из app/ как локальную workspace-зависимость
-[tool.uv.sources]
-paddling-app = { workspace = true }
+# app/ теперь Java (Spring Boot) — общего Python-ядра больше нет,
+# parser будет сохранять новости через HTTP API вместо прямого вызова
+# use case'ов в процессе. Пока (до готовности Java API) parser/main.py
+# нерабочий — сохранение через SaveParsedNewsUseCase убрано вместе
+# с app/, HTTP-версия ещё не написана.
 
 [build-system]
 requires = ["hatchling"]

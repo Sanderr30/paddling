@@ -1,8 +1,17 @@
 # parser — парсеры новостей
 
-Пакет `paddling-parser` (BeautifulSoup4 + HTTPX). Зависит от `paddling-app`
-как workspace-зависимость (см. [pyproject.toml](pyproject.toml)) и вызывает
-его use case'ы (`SaveParsedNewsUseCase`) вместо прямой работы с БД.
+Пакет `paddling-parser` (BeautifulSoup4 + HTTPX).
+
+> ⚠️ **Сейчас нерабочий.** Раньше переиспользовал `domain`/`application` из
+> `app/` напрямую (общее Python-ядро, workspace-зависимость
+> `paddling-app`) — с переходом `app/` на Java (2026-08-07) это перестало
+> существовать: `paddling-app` убрана из зависимостей, но код в
+> `main.py`/`sources/rusraftfed.py` всё ещё импортирует несуществующий
+> `app.domain`/`app.application`. Чинить будем после того, как у
+> Java-бэкенда появится HTTP API — `parser` станет сохранять новости
+> через `POST`, а не вызовом use case'а в процессе. Сама логика парсинга
+> (`_parse_html`) реально рабочая и протестированная (см. таблицу ниже) —
+> сломан только слой интеграции с `app/`.
 
 | Файл / папка | Назначение |
 |---|---|

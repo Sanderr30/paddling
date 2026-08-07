@@ -4,14 +4,13 @@ version = "0.1.0"
 description = "Paddling Telegram-бот — Aiogram 3.x"
 requires-python = ">=3.11"
 dependencies = [
-    "paddling-app",
     "aiogram>=3.7",
     "pydantic-settings>=2.4",
+    "httpx>=0.27",
 ]
 
-# Переиспользуем domain/application слои из app/ как локальную workspace-зависимость
-[tool.uv.sources]
-paddling-app = { workspace = true }
+# app/ теперь Java (Spring Boot) — общего Python-ядра больше нет,
+# bot будет ходить в app/ по HTTP API, а не импортировать его код напрямую.
 
 [build-system]
 requires = ["hatchling"]
