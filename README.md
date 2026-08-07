@@ -17,11 +17,12 @@
 - **База данных**: PostgreSQL. Схему создаёт и ведёт сам Java-бэкенд
   (Liquibase, `app/src/main/resources/db/changelog/`) — на новом
   сервере/CI достаточно пустой БД, ничего вручную прогонять не нужно.
-- **Фронтенд**: HTML5 + Tailwind CSS (CDN) + Alpine.js (CDN). Раньше
-  рендерился сервером через Jinja2 в составе FastAPI; с переходом на Java
-  пересобран как статическая страница (`app/src/main/resources/static/`),
-  которая ходит в `GET /api/news` — Spring Boot отдаёт её сам, без
-  Thymeleaf и отдельного контроллера.
+- **Фронтенд**: **React + Vite** (`web/`) + Tailwind CSS v4. Раньше
+  рендерился сервером через Jinja2 в составе FastAPI, потом коротким
+  статическим `index.html` (Tailwind+Alpine.js с CDN) в первой
+  Java-версии — теперь нормальный React-проект со сборкой. Собирается в
+  `app/src/main/resources/static/`, откуда Spring Boot отдаёт его сам
+  (без Thymeleaf/отдельного контроллера) — один процесс, один деплой.
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
   `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
   production** — только локально, для разработки (см. ниже).
@@ -35,12 +36,13 @@
 ```
 paddling/
 ├── app/               # Бэкенд на Java/Gradle/Spring Boot — луковая архитектура, полностью рабочий
+├── web/                # Веб-страница на React/Vite — собирается прямо в app/.../static/
 ├── bot/                # Telegram-бот (Aiogram, Python) — не начат
 ├── parser/             # Парсеры новостей (BS4 + HTTPX, Python) — полностью рабочий, ходит в app/ по HTTP
 ├── deploy/              # Nginx, systemd, скрипты бэкапа/восстановления БД (ещё Python-эпохи)
 ├── docs/                # Документация
 ├── docker-compose.yml  # ТОЛЬКО для локальной разработки (Postgres), в production не участвует
-└── pyproject.toml       # Корень uv workspace — теперь только bot/ и parser/, app/ вне uv (Gradle)
+└── pyproject.toml       # Корень uv workspace — теперь только bot/ и parser/, app/ и web/ вне uv
 ```
 
 `bot` и `parser` — члены единого [uv](https://docs.astral.sh/uv/) workspace
@@ -50,6 +52,7 @@ Gradle-проект, свой билд-инструмент, в uv workspace н�
 Подробный разбор файлов и папок каждого пакета — в его собственном README:
 
 - [app/README.md](app/README.md) — Java-бэкенд, слои луковой архитектуры
+- [web/README.md](web/README.md) — веб-страница (React/Vite)
 - [bot/README.md](bot/README.md) — Telegram-бот
 - [parser/README.md](parser/README.md) — парсеры новостей
 - [deploy/README.md](deploy/README.md) — конфиги для VPS (nginx, systemd, бэкапы)
@@ -64,8 +67,14 @@ cd ..
 docker compose up -d  # локальный Postgres
 cd app
 ./gradlew bootRun     # схему создаёт Liquibase сам, на порту 8081
-# http://localhost:8081/         — веб-страница со списком новостей
+# http://localhost:8081/         — веб-страница (собрана заранее, см. web/README.md)
 # http://localhost:8081/api/news — тот же REST API
+
+# --- Фронтенд (React/Vite), для разработки с hot reload ---
+cd ../web
+npm install
+npm run dev            # http://localhost:5173, /api проксируется на localhost:8081
+# npm run build         # пересобрать в app/src/main/resources/static/ (нужно перед деплоем)
 
 # --- Python-пакеты (bot/parser) ---
 cd ..
@@ -89,8 +98,10 @@ uv run --package paddling-parser python -m parser.main
   Liquibase — не зависит от следов старой Python/Alembic-эпохи.
   Публичный HTTP API: `GET/POST /api/news`, `POST /api/news/{id}/publish`
   `|/unpublish`, `GET /api/sources`. Авторизации пока нет — открыт всем.
-  Плюс статическая веб-страница (`/`) со списком новостей и фильтром по
-  категории — воссоздана по образцу старой Python/Jinja2-версии.
+- **`web/`**: полностью рабочий React/Vite-фронтенд — список новостей,
+  фильтр по категории. Собирается в `app/.../static/`, откуда Spring Boot
+  отдаёт его как есть. Проверен вживую и в dev-режиме (прокси на живой
+  API), и на прод-сборке.
 - **Python-бэкенд** (был в `app/` до 2026-08-07): полностью рабочая версия
   (use cases, БД, API, web-страница) осталась в истории git, см.
   `git log --oneline` и коммит "Полностью рабочий Python-бэкенд...".
