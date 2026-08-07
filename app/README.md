@@ -11,75 +11,107 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test    # компилирует и прогоняет все тесты (30 шт., офлайн)
+./gradlew test              # юнит-тесты, офлайн, без БД (30 шт.)
+docker compose up -d        # из корня репозитория — поднять Postgres
+./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
 ```
 
-## `src/main/java/ru/egorov/paddling/domain/` — ядро, чистая бизнес-модель
+## `domain/` — ядро, но теперь **с JPA-аннотациями прямо на классах**
 
-Ничего не знает про Spring, JPA, HTTP.
+Обсуждали отдельно: **вариант А** — домен = JPA `@Entity`, как ваш
+`Car`/`Order`, а не строгое разделение domain/ORM (как было в Python-версии).
+`domain/` больше не свободен от фреймворка — сознательная плата за меньше
+кода и согласованность с референсом.
 
-- **`Entity.java`** — базовый класс, `UUID id` (не generic — как ваш
-  `BaseEntity`). ⚠️ Одно сознательное отличие от `BaseEntity`: `equals`/
-  `hashCode` переопределены по `id` (у вас — нет). Без этого сущность в
-  `HashSet`/как ключ `Map` сравнивается по ссылке — классическая
-  JPA-ловушка с detached-сущностями.
-- **`entities/News.java`**, **`entities/Source.java`** — `@Getter @Setter`
-  (Lombok, как `Car`/`Order` у вас), `protected` no-arg конструктор (под
-  будущий Hibernate) + **публичный** обычный конструктор (id генерирует
-  вызывающий код через `NewsId.newId()`/`SourceId.newId()`, не сама
-  сущность — как `Car`/`Order` у вас). Явные бизнес-методы поверх общих
-  сеттеров: `publish()`/`unpublish()`, `activate()`/`deactivate()`.
-  `News.sourceId` — типизированный `SourceId`, **не** ссылка на весь
-  `Source` (у вас `Order.client` — ссылка на весь `User` через
-  `@ManyToOne`) — сознательно, чтобы не словить N+1, как `Car.carModel`
-  без `@Fetch(FetchMode.JOIN)`/`@EntityGraph`.
-- **`model/Url.java`**, **`model/Slug.java`** — value objects как Java
-  `record` с валидацией в compact constructor.
-- **`model/id/NewsId.java`**, **`model/id/SourceId.java`** — типизированные
-  ID (`record NewsId(UUID idValue)` + `newId()`), как ваши `CarId`/`OrderId`
-  — не путать `NewsId`/`SourceId` местами на уровне компилятора.
-- **`model/NewsCategory.java`** — enum, фиксированный набор (не отдельная
-  таблица/сущность).
-- **`exceptions/shared/`** — **всего два** класса, как у вас:
-  `EntityNotFoundException`, `DomainValidationException`, оба напрямую
-  `extends RuntimeException`, без общего абстрактного предка, без
-  дополнительных полей — конкретика передаётся строкой сообщения.
+- **`Entity.java`** — `@MappedSuperclass`, `implements Persistable<UUID>`
+  (нужно для upsert через `save<Entity>()` — Spring Data сам решает
+  insert/update по `isNew()`, без лишнего `SELECT`), `@Id UUID id`,
+  `updatedAt` (`@UpdateTimestamp`, общее для `sources`/`news` — в отличие
+  от "created"-поля, которое у `Source` и `News` называется и значит
+  по-разному, поэтому не в базовом классе). ⚠️ Одно сознательное отличие
+  от вашего `BaseEntity`: `equals`/`hashCode` переопределены по `id` (у вас
+  — нет, голый `Object`) — защита от JPA-ловушки с detached-сущностями в
+  `HashSet`/как ключ `Map`.
+- **`entities/News.java`**, **`entities/Source.java`** — `@Entity @Table`,
+  `@Getter @Setter` (Lombok), `protected` no-arg конструктор (для
+  Hibernate) + публичный обычный конструктор. `News.sourceId` —
+  типизированный `SourceId`, **не** `@ManyToOne Source` (в отличие от
+  вашего `Order.client`) — сознательно, против N+1, конвертируется
+  `SourceIdConverter`-ом (`@Converter(autoApply = true)`) в обычный
+  UUID-столбец без загрузки объекта.
+- **`model/Url.java`**, **`model/Slug.java`** — `@Embeddable record`, как
+  ваш `Money`. `@AttributeOverride` на каждом использовании — оба поля
+  `News` (`url`, `imageUrl`) одного embeddable-типа, иначе коллизия имени
+  колонки.
+- **`model/NewsCategory.java`** — `@Enumerated(EnumType.STRING)` +
+  `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`. ⚠️ **Реальная находка**: Postgres
+  хранит `category` как нативный enum-тип (`news_category`), не `VARCHAR`.
+  Обычного `@Enumerated(STRING)` недостаточно (кидает "column is of type
+  news_category but expression is of type character varying") —
+  `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` чинит биндинг типа. Ловили ещё
+  попытку прикрутить `@Convert` (чтобы слать `getValue()` вроде "routes"
+  вместо `Enum.name()` вроде "ROUTES") — эта комбинация **роняла Spring
+  context** (`NullPointerException` внутри Hibernate `EnumHelper`).
+  Решили иначе: **значения самого enum'а в Postgres переведены в верхний
+  регистр** (`ALTER TYPE news_category RENAME VALUE 'routes' TO 'ROUTES'`
+  и т.д., применено к реальной БД — Postgres сам обновил существующие
+  строки), чтобы совпадать с `Enum.name()` без всякого конвертера.
+- **`exceptions/shared/`** — `EntityNotFoundException`, `DomainValidationException`.
 
-## `src/main/java/ru/egorov/paddling/application/`
+## `application/`
 
-- **`abstractions/`** — порты как обычный Java `interface`:
-  `NewsRepository`, `SourceRepository`, `NewsSource` (для парсера),
-  `Notifier` (для бота). `save<Entity>()` — **один метод-upsert** (не
-  раздельные add/update), как ваш `saveCar`/`saveOrder`; конкретная
-  реализация (JPA, когда appears) сама решит insert или update через
-  `Persistable`/`isNew()`, как в вашем `BaseEntity`. `findById` — не
-  entity-prefixed (как большинство ваших репозиториев; `CarRepository.
-  findCarById` — исключение в вашем же коде, не повторяю).
+- **`abstractions/`** — `NewsRepository`, `SourceRepository`, `NewsSource`
+  (для парсера), `Notifier` (для бота). `save<Entity>()` — один
+  метод-upsert.
 - **`dto/RawNewsItem.java`** — сырые данные от парсера, `record`.
-- **`services/NewsService.java`** — **один класс на несколько методов**
-  (`saveParsedNews`, `listPublishedNews`, `publishNews`, `unpublishNews`),
-  как ваш `OrderService`/`CarCatalogService` — не по классу на метод.
-  `@Service` (Spring). Пока синхронный — без async/await, блокирующая
-  модель, как в Spring MVC.
+- **`services/NewsService.java`** — один сервис, несколько методов
+  (`saveParsedNews`, `listPublishedNews`, `publishNews`, `unpublishNews`).
+  `@Service`, синхронный (без async/await).
+
+## `infrastructure/persistence/` — Spring Data JPA слой
+
+- **`repositories/{NewsJpaRepository,SourceJpaRepository}.java`** —
+  `extends JpaRepository<Entity, UUID>`, как ваши `CarJpaRepository` и
+  т.п. Кастомные finder'ы через derived query methods
+  (`findByPublishedTrueAndCategoryOrderByPublishedAtDesc` и т.п.).
+- **`adapters/{NewsRepositoryAdapter,SourceRepositoryAdapter}.java`** —
+  `@Component`, реализуют порты из `application/abstractions`, оборачивая
+  JPA-репозитории — как ваши `CarRepositoryAdapter`. `findPublished(category,
+  limit, offset)` внутри переводит `limit/offset` в Spring Data `Pageable`
+  (`PageRequest.of(offset / limit, limit)`) — предполагается, что offset
+  кратен limit (постраничная выдача); произвольный offset так не
+  поддержать без ручного `LIMIT/OFFSET` в `@Query`.
+
+## Реально проверено на живом Postgres (не только `ddl-auto=validate`)
+
+`src/integrationTest/java/.../PersistenceIntegrationTest.java` (`@SpringBootTest`,
+`@Transactional` — сам откатывает данные после теста) реально сохраняет и
+находит `Source`/`News` через настоящие Spring Data репозитории на БД,
+поднятой ещё в Python/Alembic-эпоху (`docker compose up -d` из корня).
+Подтверждено: контекст поднимается с `ddl-auto: validate` (JPA-маппинг
+совпадает со схемой), `save`/`findByUrl`/`findPublished` работают,
+embeddable `Url`/`Slug`, `SourceIdConverter`, нативный Postgres enum —
+всё вживую, не в теории.
+
+⚠️ **Testcontainers пока не подключён** — в `build.gradle` есть закомментированная
+заготовка под `integrationTest` source set (уже настроен, как у вас), но
+сам тест сейчас идёт на уже поднятый `docker-compose`, не на одноразовый
+контейнер. Часть транзитивных jar'ов `testcontainers-bom` не была в
+офлайн-кэше на момент написания — понадобится сеть, чтобы подключить.
 
 ## Чего ещё нет
 
-- **`infrastructure/`** — JPA-сущности/репозитории под `schema.dbml`.
-  Открытый вопрос: домен = JPA `@Entity` в одном классе (как `Car.java` у
-  вас) или отдельные JPA-модели + маппинг (как было в Python-версии) —
-  обсуждали именно этот вопрос на Python, там выбрали строгое разделение;
-  в Java, где сам паттерн у вас "domain = Entity", возможно, лучше
-  повторить его.
-- **`presentation/`** — Spring REST-контроллеры.
-- Spring Boot main-класс/`@SpringBootApplication` ещё не добавлен —
-  зависимости (`spring-boot-starter-web`, `spring-boot-starter-data-jpa`,
-  `spring-boot-starter-validation`, PostgreSQL-драйвер) уже в
-  `build.gradle`, но сервис пока не запускается — только код с бизнес-логикой.
+- **`presentation/`** — Spring REST-контроллеры (аналог `GET /news`,
+  `POST /news/{id}/publish` из Python-версии).
+- Spring Boot main-класс (`PaddlingApplication.java`) есть, но без
+  контроллеров приложение пока нечего показывать через HTTP —
+  `bootRun` технически поднимется, но без единого эндпоинта.
+- `parser/` (Python) по-прежнему нерабочий — ждёт HTTP API отсюда.
 
 ## Тесты
 
-`src/test/java/...` зеркалит `src/main/`. `FakeNewsRepository` (в
-`application/services/`) — in-memory `NewsRepository` для тестов
-`NewsService` без БД. Тесты сгруппированы через `@Nested` по операции
-(`SaveParsedNews`, `PublishUnpublish`, `ListPublishedNews`) — один
-тест-класс на сервис, как и сам сервис объединяет несколько use case'ов.
+- **`src/test/`** — юнит-тесты, без БД, быстрые (30 тестов, `./gradlew test`).
+  `FakeNewsRepository` — in-memory `NewsRepository` для тестов `NewsService`.
+- **`src/integrationTest/`** — с реальным Postgres, отдельный source set
+  (не входит в обычный `./gradlew test`), запускается через
+  `./gradlew integrationTest`.

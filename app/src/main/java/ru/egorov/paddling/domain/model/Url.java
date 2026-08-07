@@ -1,9 +1,11 @@
 package ru.egorov.paddling.domain.model;
 
+import jakarta.persistence.Embeddable;
 import java.net.URI;
 import java.net.URISyntaxException;
 import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 
+@Embeddable
 public record Url(String value) {
 
     public Url {

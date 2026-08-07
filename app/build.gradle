@@ -36,3 +36,48 @@ dependencies {
 test {
     useJUnitPlatform()
 }
+
+// integrationTest — отдельный source set, как в car dealership: тесты
+// с реальным Postgres (через Testcontainers), не мешают быстрым
+// офлайн-юнит-тестам в основном test.
+sourceSets {
+    integrationTest {
+        java.srcDir file('src/integrationTest/java')
+        resources.srcDir file('src/integrationTest/resources')
+        compileClasspath += sourceSets.main.output + configurations.testRuntimeClasspath
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+configurations {
+    integrationTestImplementation {
+        extendsFrom testImplementation
+    }
+    integrationTestRuntimeOnly {
+        extendsFrom testRuntimeOnly
+    }
+    integrationTestCompileOnly {
+        extendsFrom testCompileOnly
+    }
+    integrationTestAnnotationProcessor {
+        extendsFrom testAnnotationProcessor
+    }
+}
+
+// Testcontainers пока не подключаем: текущий PersistenceIntegrationTest
+// идёт на уже поднятый docker-compose Postgres, не на одноразовый
+// контейнер. Понадобится, когда захотим CI без ручного docker compose —
+// тогда же разобраться с версией (часть транзитивных jar'ов от
+// testcontainers-bom не была в офлайн-кэше на момент написания).
+
+tasks.register('integrationTest', Test) {
+    description = 'Runs integration tests against a real Postgres (Testcontainers).'
+    group = 'verification'
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    useJUnitPlatform()
+    shouldRunAfter test
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}
