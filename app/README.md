@@ -213,6 +213,25 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 [../parser/README.md](../parser/README.md#реально-проверено-вживую-2026-08-07):
 6 материалов с rusraftfed.ru, повторный прогон не создал дубликатов.
 
+## `src/main/resources/static/` — веб-страница
+
+⚠️ У Python-версии была страница со списком новостей
+(`presentation/web/`, Jinja2 + Tailwind CDN) — при переходе `app/` на
+Java она пропала вместе со всем остальным Python-кодом, Java-версия
+изначально была только API. Воссоздана 2026-08-07 по образцу той же
+разметки/текстов (`git show 4b801f3:app/app/presentation/web/templates/`),
+но **не** через Thymeleaf, а как статика: `index.html` (Tailwind + Alpine.js,
+оба с CDN) ходит в уже готовый `GET /api/news` через `fetch()`. Spring
+Boot отдаёт файлы из `static/` сам (`WelcomePageHandlerMapping` — `index.html`
+автоматически становится страницей `/`), без единой строчки нового Java-кода
+— контроллер/шаблонизатор не понадобились, т.к. вся нужная логика уже
+была в REST API.
+
+Реально открыто в браузере на живом `bootRun`: список из 6 новостей с
+rusraftfed.ru, фильтр по категории (`?category=GEAR` — пустой список,
+корректно) с подсветкой активной кнопки, картинки, обрезанный `summary`,
+формат даты `дд.мм.гггг` — всё как было в Python-версии.
+
 ## Чего ещё нет
 
 - Авторизации по-прежнему нет — `publish`/`unpublish` и `POST /api/news`

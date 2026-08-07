@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paddling — новости рафтинга и каякинга</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <header class="bg-blue-700 text-white">
+    <div class="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
+      <span class="text-xl font-bold">🚣 Paddling</span>
+      <span class="text-sm opacity-80 hidden sm:block">новости рафтинга и каякинга</span>
+    </div>
+  </header>
+
+  <!--
+    Статика вместо Jinja2/Thymeleaf: Spring Boot отдаёт всё из
+    src/main/resources/static/ само по себе, без доп. зависимостей и
+    контроллеров — страница просто ходит в уже готовый GET /api/news
+    (тот же REST API, которым пользуется parser/). Соответствует
+    исходному плану в README ("HTML5 + Tailwind + Vanilla JS/Alpine.js"),
+    выбран из двух вариантов (статика vs Thymeleaf) как более быстрый.
+  -->
+  <main class="max-w-3xl mx-auto px-4 py-6 flex-1 w-full" x-data="newsPage()" x-init="load()">
+    <div class="flex flex-wrap gap-2 mb-6">
+      <button @click="selectCategory(null)"
+              class="px-3 py-1 rounded-full text-sm"
+              :class="category === null ? 'bg-blue-700 text-white' : 'bg-white border border-slate-200 hover:bg-slate-100'">
+        Все
+      </button>
+      <template x-for="[value, label] in Object.entries(categoryLabels)" :key="value">
+        <button @click="selectCategory(value)"
+                class="px-3 py-1 rounded-full text-sm"
+                :class="category === value ? 'bg-blue-700 text-white' : 'bg-white border border-slate-200 hover:bg-slate-100'"
+                x-text="label">
+        </button>
+      </template>
+    </div>
+
+    <p x-show="loading" class="text-slate-500 text-center py-12">Загрузка…</p>
+    <p x-show="error" x-text="error" class="text-red-600 text-center py-12"></p>
+
+    <div x-show="!loading && !error && items.length > 0" class="grid gap-4">
+      <template x-for="news in items" :key="news.id">
+        <article class="bg-white rounded-lg shadow-sm border border-slate-100 p-4 flex gap-4">
+          <img x-show="news.imageUrl" :src="news.imageUrl" alt=""
+               class="w-28 h-20 object-cover rounded flex-shrink-0 hidden sm:block">
+          <div class="min-w-0">
+            <a :href="news.url" target="_blank" rel="noopener noreferrer"
+               class="font-semibold text-lg text-slate-900 hover:underline hover:text-blue-700"
+               x-text="news.title"></a>
+            <p class="text-sm text-slate-500 mt-1">
+              <span x-text="formatDate(news.publishedAt)"></span> ·
+              <span x-text="categoryLabels[news.category] || news.category"></span>
+            </p>
+            <p x-show="news.summary" class="text-slate-700 mt-2" x-text="truncate(news.summary, 220)"></p>
+          </div>
+        </article>
+      </template>
+    </div>
+
+    <p x-show="!loading && !error && items.length === 0" class="text-slate-500 text-center py-12">
+      Пока новостей нет.
+    </p>
+  </main>
+
+  <footer class="text-center text-sm text-slate-400 py-6">
+    Paddling · агрегатор новостей про рафтинг и каякинг
+  </footer>
+
+  <script>
+    function newsPage() {
+      return {
+        items: [],
+        category: null,
+        loading: true,
+        error: null,
+        categoryLabels: {
+          competitions: 'Соревнования',
+          gear: 'Снаряжение',
+          water_levels: 'Уровень воды',
+          routes: 'Маршруты',
+          general: 'Общее',
+        },
+        async load() {
+          this.loading = true;
+          this.error = null;
+          try {
+            const url = new URL('/api/news', window.location.origin);
+            if (this.category) url.searchParams.set('category', this.category.toUpperCase());
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Бэкенд ответил ' + response.status);
+            this.items = await response.json();
+          } catch (e) {
+            this.error = 'Не удалось загрузить новости: ' + e.message;
+          } finally {
+            this.loading = false;
+          }
+        },
+        selectCategory(value) {
+          this.category = value;
+          this.load();
+        },
+        formatDate(iso) {
+          const d = new Date(iso);
+          return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        },
+        truncate(text, max) {
+          return text.length > max ? text.slice(0, max) + '…' : text;
+        },
+      };
+    }
+  </script>
+</body>
+</html>

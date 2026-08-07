@@ -17,10 +17,11 @@
 - **База данных**: PostgreSQL. Схему создаёт и ведёт сам Java-бэкенд
   (Liquibase, `app/src/main/resources/db/changelog/`) — на новом
   сервере/CI достаточно пустой БД, ничего вручную прогонять не нужно.
-- **Фронтенд**: HTML5 + Tailwind CSS + Vanilla JS / Alpine.js. Раньше
+- **Фронтенд**: HTML5 + Tailwind CSS (CDN) + Alpine.js (CDN). Раньше
   рендерился сервером через Jinja2 в составе FastAPI; с переходом на Java
-  будет пересобран отдельно (Thymeleaf на бэкенде или отдаваться статикой)
-  — пока не начат.
+  пересобран как статическая страница (`app/src/main/resources/static/`),
+  которая ходит в `GET /api/news` — Spring Boot отдаёт её сам, без
+  Thymeleaf и отдельного контроллера.
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
   `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
   production** — только локально, для разработки (см. ниже).
@@ -63,6 +64,8 @@ cd ..
 docker compose up -d  # локальный Postgres
 cd app
 ./gradlew bootRun     # схему создаёт Liquibase сам, на порту 8081
+# http://localhost:8081/         — веб-страница со списком новостей
+# http://localhost:8081/api/news — тот же REST API
 
 # --- Python-пакеты (bot/parser) ---
 cd ..
@@ -86,6 +89,8 @@ uv run --package paddling-parser python -m parser.main
   Liquibase — не зависит от следов старой Python/Alembic-эпохи.
   Публичный HTTP API: `GET/POST /api/news`, `POST /api/news/{id}/publish`
   `|/unpublish`, `GET /api/sources`. Авторизации пока нет — открыт всем.
+  Плюс статическая веб-страница (`/`) со списком новостей и фильтром по
+  категории — воссоздана по образцу старой Python/Jinja2-версии.
 - **Python-бэкенд** (был в `app/` до 2026-08-07): полностью рабочая версия
   (use cases, БД, API, web-страница) осталась в истории git, см.
   `git log --oneline` и коммит "Полностью рабочий Python-бэкенд...".
