@@ -11,7 +11,7 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (67 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (72 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
@@ -257,6 +257,36 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 `parser/` (Python, HTTP-клиент) против живого `bootRun` — см.
 [../parser/README.md](../parser/README.md#реально-проверено-вживую-2026-08-07):
 6 материалов с rusraftfed.ru, повторный прогон не создал дубликатов.
+
+### `PUT /api/news/{id}` — редактирование (2026-08-08)
+
+Раньше в админке можно было только скрыть/показать новость — если
+парсер неверно угадал категорию или заголовок пришёл с опечаткой,
+исправить было нечем. `NewsService.updateNews` — правит `title`/
+`category`/`summary`/`imageUrl`, **не** `url`/`sourceId`/`publishedAt`
+(см. `NewsUpdateRequest` — сознательно не полная замена: `url` участвует
+в дедупе по нему же, менять его тут значило бы разрешить незаметно
+"переселить" новость на другой адрес). `PUT`, не `PATCH` — заменяет
+весь этот набор полей целиком, та же семантика, что у
+`SourceController.update` (`PUT /api/sources/{id}`).
+
+Валидация в двух местах, как и у `updateSource`/`saveParsedNews`: Bean
+Validation на `NewsUpdateRequest` (`@NotBlank title`, `@NotNull category`)
++ те же проверки внутри `NewsService.updateNews` — `News.setTitle()`/
+`setCategory()` голые Lombok-сеттеры, сам сервис не должен полагаться на
+то, что вызывающий (сейчас — только контроллер, но не обязательно
+навсегда) обязательно прогонит DTO через `@Valid`.
+
+Эндпоинт — `ROLE_ADMIN` (никакого отдельного правила в `SecurityConfig`
+не понадобилось: не `GET` и не `POST /api/news`, поэтому естественно
+попадает под общий `anyRequest().hasAuthority("ROLE_ADMIN")`).
+
+**Проверено вживую**: без токена → 401; с `X-Api-Key` вместо JWT → 403
+(редактирование не работа `parser/`); с валидным JWT — реально меняет
+`title`/`category`/`summary` у настоящей новости с rusraftfed.ru,
+подтверждено повторным `GET /api/news/all`; пустой `title` → 400.
+Тестовые правки возвращены обратно на оригинальный текст после проверки.
+72 юнит-теста (+5 в `NewsServiceTest.UpdateNews`), всё зелёное.
 
 ## CRUD для источников
 
@@ -527,7 +557,7 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (67 тестов, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (72 теста, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set

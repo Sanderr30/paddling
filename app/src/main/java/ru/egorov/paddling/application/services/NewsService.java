@@ -6,8 +6,10 @@ import ru.egorov.paddling.application.abstractions.NewsRepository;
 import ru.egorov.paddling.application.abstractions.SourceRepository;
 import ru.egorov.paddling.application.dto.RawNewsItem;
 import ru.egorov.paddling.domain.entities.News;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.exceptions.shared.EntityNotFoundException;
 import ru.egorov.paddling.domain.model.NewsCategory;
+import ru.egorov.paddling.domain.model.Url;
 import ru.egorov.paddling.domain.model.id.NewsId;
 import ru.egorov.paddling.domain.model.id.SourceId;
 
@@ -61,6 +63,28 @@ public class NewsService {
     // не знает про X-Api-Key, это не его забота.
     public List<News> listAllNews(NewsCategory category, int limit, int offset) {
         return newsRepository.findAllNews(category, limit, offset);
+    }
+
+    // Правка того, что парсер мог угадать неверно (заголовок, категория,
+    // саммари, картинка) — не полная замена: url/sourceId/publishedAt
+    // сюда не входят (см. NewsUpdateRequest, presentation/). Валидирует
+    // сама, а не только на границе HTTP (Bean Validation на *Request) —
+    // News.setTitle()/setCategory() голые Lombok-сеттеры, того же рода
+    // защита, что и у SourceService.updateSource.
+    public News updateNews(NewsId newsId, String title, NewsCategory category, String summary, Url imageUrl) {
+        if (title == null || title.isBlank()) {
+            throw new DomainValidationException("Поле 'title' не может быть пустым");
+        }
+        if (category == null) {
+            throw new DomainValidationException("Поле 'category' обязательно");
+        }
+        News news = findNewsOrThrow(newsId);
+        news.setTitle(title);
+        news.setCategory(category);
+        news.setSummary(summary == null ? "" : summary);
+        news.setImageUrl(imageUrl);
+        newsRepository.saveNews(news);
+        return news;
     }
 
     public News publishNews(NewsId newsId) {

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import ru.egorov.paddling.application.dto.RawNewsItem;
 import ru.egorov.paddling.domain.entities.News;
 import ru.egorov.paddling.domain.entities.Source;
+import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.exceptions.shared.EntityNotFoundException;
 import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.Slug;
@@ -135,6 +136,72 @@ class NewsServiceTest {
             var service = new NewsService(repo, sourceRepo);
 
             assertThrows(EntityNotFoundException.class, () -> service.publishNews(NewsId.newId()));
+        }
+    }
+
+    @Nested
+    class UpdateNews {
+
+        @Test
+        void updatesTitleCategorySummaryAndImageUrl() {
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), registerSource(sourceRepo));
+
+            var updated = service.updateNews(
+                    news.getNewsId(), "Новый заголовок", NewsCategory.GEAR, "Новое саммари",
+                    new Url("https://rafting.ru/image.jpg"));
+
+            assertEquals("Новый заголовок", updated.getTitle());
+            assertEquals(NewsCategory.GEAR, updated.getCategory());
+            assertEquals("Новое саммари", updated.getSummary());
+            assertEquals(new Url("https://rafting.ru/image.jpg"), updated.getImageUrl());
+            assertEquals("Новый заголовок", repo.findById(news.getNewsId()).orElseThrow().getTitle());
+        }
+
+        @Test
+        void nullSummaryBecomesEmptyString() {
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), registerSource(sourceRepo));
+
+            var updated = service.updateNews(news.getNewsId(), "Заголовок", NewsCategory.GEAR, null, null);
+
+            assertEquals("", updated.getSummary());
+        }
+
+        @Test
+        void throwsWhenNewsNotFound() {
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+
+            assertThrows(EntityNotFoundException.class,
+                    () -> service.updateNews(NewsId.newId(), "Заголовок", NewsCategory.GEAR, "", null));
+        }
+
+        @Test
+        void throwsWhenTitleBlank() {
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), registerSource(sourceRepo));
+
+            assertThrows(DomainValidationException.class,
+                    () -> service.updateNews(news.getNewsId(), "  ", NewsCategory.GEAR, "", null));
+        }
+
+        @Test
+        void throwsWhenCategoryNull() {
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), registerSource(sourceRepo));
+
+            assertThrows(DomainValidationException.class,
+                    () -> service.updateNews(news.getNewsId(), "Заголовок", null, "", null));
         }
     }
 

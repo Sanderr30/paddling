@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,6 +19,7 @@ import ru.egorov.paddling.domain.model.NewsCategory;
 import ru.egorov.paddling.domain.model.id.NewsId;
 import ru.egorov.paddling.domain.model.id.SourceId;
 import ru.egorov.paddling.presentation.dto.request.news.NewsIngestRequest;
+import ru.egorov.paddling.presentation.dto.request.news.NewsUpdateRequest;
 import ru.egorov.paddling.presentation.dto.response.news.NewsResponse;
 import ru.egorov.paddling.presentation.mappers.NewsWebMapper;
 
@@ -58,6 +60,22 @@ public class NewsController {
         var news = newsService.saveParsedNews(
                 newsWebMapper.toRawNewsItem(request), new SourceId(request.sourceId()));
         return ResponseEntity.status(HttpStatus.CREATED).body(newsWebMapper.toResponse(news));
+    }
+
+    // Правка того, что парсер мог угадать неверно — title/category/
+    // summary/imageUrl, не url/sourceId/publishedAt (см. NewsUpdateRequest).
+    // PUT, не PATCH: заменяет весь этот набор полей целиком, не
+    // отдельные — та же семантика, что у SourceController.update.
+    @PutMapping("/{newsId}")
+    public ResponseEntity<NewsResponse> update(
+            @PathVariable UUID newsId, @Valid @RequestBody NewsUpdateRequest request) {
+        var news = newsService.updateNews(
+                new NewsId(newsId),
+                request.title(),
+                request.category(),
+                request.summary(),
+                newsWebMapper.mapUrl(request.imageUrl()));
+        return ResponseEntity.ok(newsWebMapper.toResponse(news));
     }
 
     @PostMapping("/{newsId}/publish")
