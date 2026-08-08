@@ -18,3 +18,12 @@ spring:
 
 server:
   port: 8081
+
+# Общий секрет для write-эндпоинтов (POST /api/news, publish/unpublish) —
+# см. security/ApiKeyAuthFilter. Не пользовательский логин: единственный
+# "клиент" сейчас — parser/ (машина) + ручные curl-вызовы для модерации,
+# заводить полноценных пользователей ради этого рано. На проде — реальный
+# случайный секрет через переменную окружения, "change-me" только для dev.
+app:
+  security:
+    api-key: ${API_KEY:change-me}

@@ -11,10 +11,13 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (32 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (35 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
+
+# Write-эндпоинты требуют заголовок (см. infrastructure/security/ ниже):
+curl -X POST localhost:8081/api/news -H "X-Api-Key: change-me" -H "Content-Type: application/json" -d '{...}'
 ```
 
 ## `domain/` — ядро, но теперь **с JPA-аннотациями прямо на классах**
@@ -230,11 +233,66 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 `web/` работал сразу — тот же принцип, что и с Liquibase-миграциями
 выше: минимум шагов на новом окружении.
 
+## `infrastructure/security/` — авторизация write-эндпоинтов
+
+Раньше `POST /api/news`, `publish`/`unpublish` были открыты всем — реальная
+дыра, которую флагали с самого появления `presentation/`. Закрыто общим
+секретом в заголовке (`X-Api-Key`), не JWT/OAuth2 с пользователями: единственные,
+кто зовёт write-эндпоинты — `parser/` (машина) и ручные curl-вызовы для
+модерации, полноценных пользователей заводить рано (обсуждали и выбрали
+явно, 3 варианта — API-key/HTTP Basic/JWT — API-key ближе всего к
+реальным вызывающим).
+
+- **`ApiKeyAuthFilter.java`** — `OncePerRequestFilter`, сверяет заголовок
+  `X-Api-Key` с `app.security.api-key` (`application.yml`,
+  `${API_KEY:change-me}` — реальный секрет на проде через переменную
+  окружения). Сравнение через `MessageDigest.isEqual`, не `String.equals()`
+  — защита от timing-атаки (обычное сравнение обрывается на первом
+  несовпавшем символе, разница во времени ответа выдаёт длину совпавшего
+  префикса секрета). Фильтр только проставляет аутентификацию при верном
+  ключе — "пускать или нет" остаётся за `SecurityConfig`, как и полагается
+  в Spring Security (кто ты / что тебе можно — разные ответственности).
+- **`SecurityConfig.java`** — `GET /api/**` и статика (`/`, `/assets/**`)
+  публичны, всё остальное под `/api/**` требует аутентификации. `CSRF`
+  выключен (не cookie/session-based API), `SessionCreationPolicy.STATELESS`
+  (не заводим лишнюю `JSESSIONID`). ⚠️ **Реальная находка**: несуществующий
+  статический файл (404) Spring Boot форвардит внутренним dispatch на
+  `/error` — без явного `permitAll()` для `/error` такой forward сам
+  попадал под `anyRequest().authenticated()` и отдавал 401 вместо честного
+  404 (поймано вживую, не в теории — см. ниже).
+- **`ApiKeyAuthEntryPoint.java`** — без ключа/с неверным ключом Spring
+  Security сам вернул бы голый 401/403 без тела; здесь отдаётся тот же
+  `{message, time}`, что и `GlobalExceptionHandler` для доменных исключений
+  — единообразная граница API.
+- **`PaddlingApplication.java`** — `@SpringBootApplication(exclude =
+  UserDetailsServiceAutoConfiguration.class)`: без этого Spring Boot всё
+  равно заводит дефолтного in-memory пользователя с рандомным паролем и
+  шумит им в логе при каждом старте, хотя `httpBasic`/`formLogin`
+  выключены и никто им не пользуется.
+
+⚠️ **Реальная находка (Spring Boot 4 / Jackson 3)**: пакеты успели
+переехать несколько раз за время разработки — `com.fasterxml.jackson.databind.ObjectMapper`
+теперь `tools.jackson.databind.ObjectMapper` (Jackson 3.x, свежая мажорная
+версия), `org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest`
+теперь живёт в отдельном модуле `spring-boot-webmvc-test`, которого нет в
+офлайн-кэше — поэтому `ApiKeyAuthFilterTest` тестирует сам фильтр
+юнит-тестом (без Spring-контекста, как остальные тесты в `src/test/`), а
+URL-правила `SecurityConfig` (что публично/что нет) проверены вживую
+через `bootRun` + curl, задокументировано ниже, не через сеть ради теста.
+
+**Проверено вживую (2026-08-07):** `GET /api/news`/`GET /api/sources` без
+ключа — 200; `POST /api/news`/`publish` без ключа и с неверным ключом —
+401 с телом `{message, time}`; с верным ключом — 201/200, реально
+сохраняется; статика (`/`, `/assets/**`) не задета вообще. Полный цикл
+`parser/` (реальный `python -m parser.main` с ключом в заголовке) против
+живого `bootRun` — 6 материалов с rusraftfed.ru, все `POST /api/news` →
+201, повторный прогон не создал дубликатов.
+
 ## Чего ещё нет
 
-- Авторизации по-прежнему нет — `publish`/`unpublish` и `POST /api/news`
-  открыты всем. `POST /api/news` рассчитан на доверенного клиента
-  (`parser/` в приватной сети), но сейчас это не проверяется никак.
+- Полноценных пользователей/ролей нет — один общий секрет на все
+  write-эндпоинты, без разделения "парсер" vs "модератор". Осознанное
+  упрощение под текущий масштаб (см. выше), не забытое.
 - CRUD для источников через API — сейчас только `GET /api/sources`
   (чтение). Новый источник заводится Liquibase-миграцией, не через
   запрос.
@@ -245,7 +303,7 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (32 теста, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (35 тестов, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set

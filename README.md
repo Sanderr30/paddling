@@ -5,8 +5,9 @@
 ## Стек технологий
 
 - **Бэкенд**: **Java 21 / Spring Boot (Gradle)**, луковая архитектура (см.
-  ниже), схема БД — Liquibase. До 2026-08-07 бэкенд был на Python/FastAPI —
-  решили перейти на Java, история осталась в git (`git log app/`).
+  ниже), схема БД — Liquibase, write-эндпоинты — за `X-Api-Key`. До
+  2026-08-07 бэкенд был на Python/FastAPI — решили перейти на Java,
+  история осталась в git (`git log app/`).
 - **Telegram-бот**: Python (Aiogram 3.x) — пока не начат; будет ходить в
   бэкенд по HTTP API (общего Python-ядра с бэкендом больше нет, т.к.
   бэкенд не на Python).
@@ -82,6 +83,8 @@ uv sync
 
 # Скопировать и заполнить переменные окружения
 cp .env.example .env
+# .env: BACKEND_API_KEY должен совпадать с API_KEY (или дефолтом
+# app.security.api-key) на стороне app/ — см. app/README.md.
 
 # Запустить парсер вручную (бэкенд должен быть поднят — см. выше)
 uv run --package paddling-parser python -m parser.main
@@ -93,11 +96,13 @@ uv run --package paddling-parser python -m parser.main
 
 - **Java-бэкенд** (`app/`): полностью рабочий. `domain/` + `application/`
   + `infrastructure/persistence/` (Spring Data JPA) + `presentation/`
-  (Spring REST) написаны и протестированы (32 юнит-теста + 1
-  интеграционный на реальном Postgres). Схему БД ведёт сам, через
-  Liquibase — не зависит от следов старой Python/Alembic-эпохи.
-  Публичный HTTP API: `GET/POST /api/news`, `POST /api/news/{id}/publish`
-  `|/unpublish`, `GET /api/sources`. Авторизации пока нет — открыт всем.
+  (Spring REST) + `infrastructure/security/` написаны и протестированы
+  (35 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
+  ведёт сам, через Liquibase — не зависит от следов старой
+  Python/Alembic-эпохи. Публичный HTTP API: `GET /api/news`,
+  `GET /api/sources` — без ограничений; `POST /api/news`,
+  `POST /api/news/{id}/publish|/unpublish` — требуют заголовок
+  `X-Api-Key`.
 - **`web/`**: полностью рабочий React/Vite-фронтенд — список новостей,
   фильтр по категории. Собирается в `app/.../static/`, откуда Spring Boot
   отдаёт его как есть. Проверен вживую и в dev-режиме (прокси на живой
@@ -105,7 +110,8 @@ uv run --package paddling-parser python -m parser.main
 - **Python-бэкенд** (был в `app/` до 2026-08-07): полностью рабочая версия
   (use cases, БД, API, web-страница) осталась в истории git, см.
   `git log --oneline` и коммит "Полностью рабочий Python-бэкенд...".
-- **`parser/`**: полностью рабочий. Ходит в Java-бэкенд по HTTP, проверен
-  вживую на реальном rusraftfed.ru — находит новости, шлёт их через
-  `POST /api/news`, дедуп по `url` подтверждён сквозным прогоном.
+- **`parser/`**: полностью рабочий. Ходит в Java-бэкенд по HTTP (с
+  `X-Api-Key`), проверен вживую на реальном rusraftfed.ru — находит
+  новости, шлёт их через `POST /api/news`, дедуп по `url` подтверждён
+  сквозным прогоном.
 - **`bot/`**: ещё не начат.

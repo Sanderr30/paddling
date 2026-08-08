@@ -26,7 +26,11 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=settings.backend_base_url,
         timeout=settings.parser_request_timeout,
-        headers={"User-Agent": settings.parser_user_agent},
+        # X-Api-Key нужен только для POST /api/news (см. ApiKeyAuthFilter на
+        # Java-стороне) — но GET /api/sources публичный и лишний заголовок
+        # там просто игнорируется, так что проще слать его всегда одним
+        # общим клиентом, чем заводить два варианта.
+        headers={"User-Agent": settings.parser_user_agent, "X-Api-Key": settings.backend_api_key},
     )
 
 
