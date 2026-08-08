@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchAllNews, publishNews, unpublishNews, UnauthorizedError } from '../api/adminApi.js'
+import { fetchAllNews, publishNews, unpublishNews } from '../api/adminApi.js'
+import { UnauthorizedError } from '../api/errors.js'
 
 // Аналог useNews, но: (1) ходит в защищённый /api/news/all (публикованное
 // и скрытое сразу), (2) умеет менять статус (togglePublish) и после
 // этого просто перезапрашивает список — данных мало, оптимистичное
 // обновление тут не окупило бы сложность, (3) отдельно отслеживает
 // unauthorized — по нему AdminPage решает, показывать ли заново форму
-// ввода ключа.
-export function useAdminNews(apiKey, category) {
+// логина (например, токен истёк за время сессии).
+export function useAdminNews(token, category) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [unauthorized, setUnauthorized] = useState(false)
 
   const load = useCallback(() => {
-    if (!apiKey) {
+    if (!token) {
       setLoading(false)
       return
     }
@@ -23,7 +24,7 @@ export function useAdminNews(apiKey, category) {
     setError(null)
     setUnauthorized(false)
 
-    fetchAllNews(apiKey, category)
+    fetchAllNews(token, category)
       .then(setItems)
       .catch((err) => {
         if (err instanceof UnauthorizedError) {
@@ -33,7 +34,7 @@ export function useAdminNews(apiKey, category) {
         }
       })
       .finally(() => setLoading(false))
-  }, [apiKey, category])
+  }, [token, category])
 
   useEffect(() => {
     load()
@@ -43,9 +44,9 @@ export function useAdminNews(apiKey, category) {
     async (news) => {
       try {
         if (news.published) {
-          await unpublishNews(news.id, apiKey)
+          await unpublishNews(news.id, token)
         } else {
-          await publishNews(news.id, apiKey)
+          await publishNews(news.id, token)
         }
         load()
       } catch (err) {
@@ -56,7 +57,7 @@ export function useAdminNews(apiKey, category) {
         }
       }
     },
-    [apiKey, load],
+    [token, load],
   )
 
   return { items, loading, error, unauthorized, togglePublish }

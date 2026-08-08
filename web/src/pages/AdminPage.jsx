@@ -3,50 +3,79 @@ import { Header } from '../components/Header.jsx'
 import { Footer } from '../components/Footer.jsx'
 import { CategoryFilter } from '../components/CategoryFilter.jsx'
 import { NewsList } from '../components/NewsList.jsx'
-import { useApiKey } from '../hooks/useApiKey.js'
+import { useAuth } from '../hooks/useAuth.js'
 import { useAdminNews } from '../hooks/useAdminNews.js'
 
-function ApiKeyPrompt({ onSubmit, wrongKey }) {
-  const [value, setValue] = useState('')
+function LoginForm({ onLogin }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setSubmitting(true)
+    setError(null)
+    try {
+      await onLogin(username, password)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSubmit(value)
-      }}
-      className="max-w-sm mx-auto mt-16 flex flex-col gap-3"
-    >
-      <label htmlFor="api-key" className="text-sm text-slate-600">
-        Ключ администратора (X-Api-Key)
+    <form onSubmit={handleSubmit} className="max-w-sm mx-auto mt-16 flex flex-col gap-3">
+      <label htmlFor="username" className="text-sm text-slate-600">
+        Логин
       </label>
       <input
-        id="api-key"
-        type="password"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
+        id="username"
+        type="text"
+        value={username}
+        onChange={(event) => setUsername(event.target.value)}
         className="border border-slate-300 rounded px-3 py-2"
         autoFocus
+        autoComplete="username"
       />
-      {wrongKey && <p className="text-red-600 text-sm">Неверный ключ, попробуйте ещё раз.</p>}
-      <button type="submit" className="bg-blue-700 text-white rounded px-3 py-2 hover:bg-blue-800">
-        Войти
+      <label htmlFor="password" className="text-sm text-slate-600">
+        Пароль
+      </label>
+      <input
+        id="password"
+        type="password"
+        value={password}
+        onChange={(event) => setPassword(event.target.value)}
+        className="border border-slate-300 rounded px-3 py-2"
+        autoComplete="current-password"
+      />
+      {error && <p className="text-red-600 text-sm">{error}</p>}
+      <button
+        type="submit"
+        disabled={submitting}
+        className="bg-blue-700 text-white rounded px-3 py-2 hover:bg-blue-800 disabled:opacity-60"
+      >
+        {submitting ? 'Входим…' : 'Войти'}
       </button>
     </form>
   )
 }
 
 export default function AdminPage() {
-  const { apiKey, setApiKey, clearApiKey } = useApiKey()
+  const { token, login, logout } = useAuth()
   const [category, setCategory] = useState(null)
-  const { items, loading, error, unauthorized, togglePublish } = useAdminNews(apiKey, category)
+  const { items, loading, error, unauthorized, togglePublish } = useAdminNews(token, category)
 
-  if (!apiKey || unauthorized) {
+  if (!token || unauthorized) {
     return (
       <div className="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
         <Header />
         <main className="max-w-3xl mx-auto px-4 py-6 flex-1 w-full">
-          <ApiKeyPrompt onSubmit={setApiKey} wrongKey={unauthorized && Boolean(apiKey)} />
+          {unauthorized && token && (
+            <p className="text-amber-700 text-center mb-4">Сессия истекла, войдите снова.</p>
+          )}
+          <LoginForm onLogin={login} />
         </main>
         <Footer />
       </div>
@@ -61,7 +90,7 @@ export default function AdminPage() {
           <span className="text-sm font-medium text-amber-700 bg-amber-100 px-3 py-1 rounded-full">
             Режим администратора
           </span>
-          <button onClick={clearApiKey} className="text-sm text-slate-500 hover:underline">
+          <button onClick={logout} className="text-sm text-slate-500 hover:underline">
             Выйти
           </button>
         </div>

@@ -1,22 +1,19 @@
+import { UnauthorizedError } from './errors.js'
+
 const BASE_URL = '/api/news'
 
-// Отдельный тип ошибки — чтобы вызывающий код (useAdminNews) мог отличить
-// "неверный/просроченный ключ" (нужно попросить ввести заново) от прочих
-// сетевых сбоев (нужно просто показать текст ошибки).
-export class UnauthorizedError extends Error {}
-
-async function request(url, { method = 'GET', apiKey, body } = {}) {
+async function request(url, { method = 'GET', token, body } = {}) {
   const response = await fetch(url, {
     method,
     headers: {
-      'X-Api-Key': apiKey,
+      Authorization: `Bearer ${token}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   })
 
   if (response.status === 401 || response.status === 403) {
-    throw new UnauthorizedError('Неверный ключ')
+    throw new UnauthorizedError('Сессия истекла или недействительна')
   }
   if (!response.ok) {
     throw new Error(`Бэкенд ответил ${response.status}`)
@@ -24,18 +21,18 @@ async function request(url, { method = 'GET', apiKey, body } = {}) {
   return response.json()
 }
 
-export function fetchAllNews(apiKey, category) {
+export function fetchAllNews(token, category) {
   const url = new URL(`${BASE_URL}/all`, window.location.origin)
   if (category) {
     url.searchParams.set('category', category.toUpperCase())
   }
-  return request(url, { apiKey })
+  return request(url, { token })
 }
 
-export function publishNews(id, apiKey) {
-  return request(`${BASE_URL}/${id}/publish`, { method: 'POST', apiKey })
+export function publishNews(id, token) {
+  return request(`${BASE_URL}/${id}/publish`, { method: 'POST', token })
 }
 
-export function unpublishNews(id, apiKey) {
-  return request(`${BASE_URL}/${id}/unpublish`, { method: 'POST', apiKey })
+export function unpublishNews(id, token) {
+  return request(`${BASE_URL}/${id}/unpublish`, { method: 'POST', token })
 }
