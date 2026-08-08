@@ -3,6 +3,7 @@ package ru.egorov.paddling.application.services;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import ru.egorov.paddling.application.abstractions.NewsRepository;
+import ru.egorov.paddling.application.abstractions.SourceRepository;
 import ru.egorov.paddling.application.dto.RawNewsItem;
 import ru.egorov.paddling.domain.entities.News;
 import ru.egorov.paddling.domain.exceptions.shared.EntityNotFoundException;
@@ -14,15 +15,26 @@ import ru.egorov.paddling.domain.model.id.SourceId;
 public class NewsService {
 
     private final NewsRepository newsRepository;
+    private final SourceRepository sourceRepository;
 
-    public NewsService(NewsRepository newsRepository) {
+    public NewsService(NewsRepository newsRepository, SourceRepository sourceRepository) {
         this.newsRepository = newsRepository;
+        this.sourceRepository = sourceRepository;
     }
 
     public News saveParsedNews(RawNewsItem rawItem, SourceId sourceId) {
         var existing = newsRepository.findByUrl(rawItem.url());
         if (existing.isPresent()) {
             return existing.get();
+        }
+
+        // Bean Validation на NewsIngestRequest проверяет только, что
+        // sourceId не null — не то, что он ссылается на реально
+        // существующий источник. Без этой проверки битый/случайный
+        // sourceId долетел бы до FK-констрейнта news.source_id и упал бы
+        // сырым 500, а не понятным 404.
+        if (sourceRepository.findById(sourceId).isEmpty()) {
+            throw new EntityNotFoundException("Источник " + sourceId.idValue() + " не найден");
         }
 
         News news = new News(

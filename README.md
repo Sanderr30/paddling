@@ -99,11 +99,13 @@ uv run --package paddling-parser python -m parser.main
 - **Java-бэкенд** (`app/`): полностью рабочий. `domain/` + `application/`
   + `infrastructure/persistence/` (Spring Data JPA) + `presentation/`
   (Spring REST) + `infrastructure/security/` написаны и протестированы
-  (58 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
+  (60 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
   ведёт сам, через Liquibase — не зависит от следов старой
   Python/Alembic-эпохи. Тело запроса валидируется Bean Validation
   (`@Valid`) прямо на границе HTTP — раньше `spring-boot-starter-validation`
-  был подключён, но не использовался нигде. Публичный HTTP API:
+  был подключён, но не использовался нигде; `POST /api/news` дополнительно
+  проверяет, что `sourceId` ссылается на реально существующий источник
+  (иначе 404, а не сырой 500 от FK-констрейнта). Публичный HTTP API:
   `GET /api/news`, `GET /api/sources` — без ограничений;
   `GET /api/news/all|/api/sources/all`, `POST /api/news|/api/sources`,
   `PUT /api/sources/{id}`, `POST /api/news/{id}/publish|/unpublish`,

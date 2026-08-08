@@ -13,8 +13,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import ru.egorov.paddling.application.dto.RawNewsItem;
 import ru.egorov.paddling.domain.entities.News;
+import ru.egorov.paddling.domain.entities.Source;
 import ru.egorov.paddling.domain.exceptions.shared.EntityNotFoundException;
 import ru.egorov.paddling.domain.model.NewsCategory;
+import ru.egorov.paddling.domain.model.Slug;
 import ru.egorov.paddling.domain.model.Url;
 import ru.egorov.paddling.domain.model.id.NewsId;
 import ru.egorov.paddling.domain.model.id.SourceId;
@@ -25,14 +27,24 @@ class NewsServiceTest {
         return new RawNewsItem("Заголовок", new Url(url), NewsCategory.ROUTES, Instant.now(), "", null);
     }
 
+    // saveParsedNews теперь проверяет, что sourceId реально существует —
+    // без регистрации в FakeSourceRepository любой прежде "случайный"
+    // SourceId.newId() в тестах ниже стал бы EntityNotFoundException.
+    private SourceId registerSource(FakeSourceRepository sourceRepo) {
+        var source = new Source(SourceId.newId(), "Источник", new Slug("source"), new Url("https://rafting.ru"));
+        sourceRepo.saveSource(source);
+        return source.getSourceId();
+    }
+
     @Nested
     class SaveParsedNews {
 
         @Test
         void savesNewNewsAutoPublished() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
-            var sourceId = SourceId.newId();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var sourceId = registerSource(sourceRepo);
 
             var news = service.saveParsedNews(rawItem("https://rafting.ru/news/1"), sourceId);
 
@@ -44,8 +56,9 @@ class NewsServiceTest {
         @Test
         void deduplicatesByUrl() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
-            var sourceId = SourceId.newId();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var sourceId = registerSource(sourceRepo);
             var item = rawItem("https://rafting.ru/news/1");
 
             var first = service.saveParsedNews(item, sourceId);
@@ -53,6 +66,36 @@ class NewsServiceTest {
 
             assertEquals(first.getNewsId(), second.getNewsId());
             assertEquals(1, repo.findPublished(null, 20, 0).size());
+        }
+
+        @Test
+        void throwsWhenSourceDoesNotExist() {
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+
+            assertThrows(EntityNotFoundException.class,
+                    () -> service.saveParsedNews(rawItem("https://rafting.ru/news/1"), SourceId.newId()));
+            assertTrue(repo.findByUrl(new Url("https://rafting.ru/news/1")).isEmpty()); // не сохранилось
+        }
+
+        @Test
+        void deduplicationByUrlWinsBeforeSourceCheck() {
+            // Дедуп по url — раньше проверки sourceId: если новость с этим
+            // url уже есть, saveParsedNews просто возвращает её, даже если
+            // переданный (например, ошибочный) sourceId не существует —
+            // повторный вызов ничего не создаёт заново, значит и source не
+            // проверяется на этом пути.
+            var repo = new FakeNewsRepository();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var sourceId = registerSource(sourceRepo);
+            var item = rawItem("https://rafting.ru/news/1");
+            var first = service.saveParsedNews(item, sourceId);
+
+            var second = service.saveParsedNews(item, SourceId.newId()); // несуществующий sourceId
+
+            assertEquals(first.getNewsId(), second.getNewsId());
         }
     }
 
@@ -62,8 +105,9 @@ class NewsServiceTest {
         @Test
         void publishMarksNewsAsPublished() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
-            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), SourceId.newId());
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), registerSource(sourceRepo));
             service.unpublishNews(news.getNewsId()); // сначала скрыли
 
             var published = service.publishNews(news.getNewsId());
@@ -75,8 +119,9 @@ class NewsServiceTest {
         @Test
         void unpublishMarksNewsAsUnpublished() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
-            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), SourceId.newId());
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var news = service.saveParsedNews(rawItem("https://rafting.ru/1"), registerSource(sourceRepo));
 
             var unpublished = service.unpublishNews(news.getNewsId());
 
@@ -86,7 +131,8 @@ class NewsServiceTest {
         @Test
         void publishThrowsWhenNewsNotFound() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
 
             assertThrows(EntityNotFoundException.class, () -> service.publishNews(NewsId.newId()));
         }
@@ -98,8 +144,9 @@ class NewsServiceTest {
         @Test
         void listsOnlyPublishedOrderedByNewestFirst() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
-            var sourceId = SourceId.newId();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var sourceId = registerSource(sourceRepo);
             Instant now = Instant.now();
 
             var older = service.saveParsedNews(new RawNewsItem("Старая", new Url("https://rafting.ru/old"),
@@ -118,12 +165,14 @@ class NewsServiceTest {
         @Test
         void filtersByCategory() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var sourceId = registerSource(sourceRepo);
 
             var gearNews = service.saveParsedNews(new RawNewsItem("Снаряжение", new Url("https://rafting.ru/gear"),
-                    NewsCategory.GEAR, Instant.now(), "", null), SourceId.newId());
+                    NewsCategory.GEAR, Instant.now(), "", null), sourceId);
             service.saveParsedNews(new RawNewsItem("Маршрут", new Url("https://rafting.ru/routes"),
-                    NewsCategory.ROUTES, Instant.now(), "", null), SourceId.newId());
+                    NewsCategory.ROUTES, Instant.now(), "", null), sourceId);
 
             List<News> result = service.listPublishedNews(NewsCategory.GEAR, 20, 0);
 
@@ -137,8 +186,9 @@ class NewsServiceTest {
         @Test
         void includesUnpublishedUnlikeListPublishedNews() {
             var repo = new FakeNewsRepository();
-            var service = new NewsService(repo);
-            var sourceId = SourceId.newId();
+            var sourceRepo = new FakeSourceRepository();
+            var service = new NewsService(repo, sourceRepo);
+            var sourceId = registerSource(sourceRepo);
 
             var visible = service.saveParsedNews(
                     rawItem("https://rafting.ru/visible"), sourceId);

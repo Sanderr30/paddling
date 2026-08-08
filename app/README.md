@@ -11,7 +11,7 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (58 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (60 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
@@ -75,8 +75,12 @@ curl -X POST localhost:8081/api/news -H "X-Api-Key: change-me" -H "Content-Type:
   в заблуждение.
 - **`dto/RawNewsItem.java`** — то, что прислал парсер, `record`.
 - **`services/NewsService.java`** — один сервис, несколько методов
-  (`saveParsedNews`, `listPublishedNews`, `publishNews`, `unpublishNews`).
-  `@Service`, синхронный (без async/await).
+  (`saveParsedNews`, `listPublishedNews`, `listAllNews`, `publishNews`,
+  `unpublishNews`). `@Service`, синхронный (без async/await). Зависит и
+  от `SourceRepository` (не только `NewsRepository`) — `saveParsedNews`
+  проверяет, что переданный `sourceId` ссылается на реально существующий
+  `Source`, иначе `EntityNotFoundException`; без этого битый `sourceId`
+  падал бы сырым 500 на FK-констрейнте `news.source_id`.
 - **`services/SourceService.java`** — `listActiveSources`/`listAllSources`
   (симметрия с `NewsService`) + `createSource`/`updateSource`/
   `activateSource`/`deactivateSource` — полный CRUD (см. отдельный
@@ -341,6 +345,32 @@ API) валидирует record прямо в юнит-тесте, без Sprin
 по-прежнему проходит и сохраняется как раньше (201, реальная новость).
 58 юнит-тестов, всё зелёное.
 
+### `sourceId` — существование, не только `@NotNull`
+
+Bean Validation выше проверяет только, что `sourceId` не `null` — не то,
+что он ссылается на реально существующий `Source`. Без отдельной
+проверки случайный/битый `sourceId` (например, баг в `parser/`) долетал
+бы до FK-констрейнта `news.source_id → sources.id` и падал сырым 500, а
+не понятным 404 — тот же класс проблемы, что и с `publishedAt` выше, но
+это уже не Bean Validation (та не умеет ходить в БД), а бизнес-проверка
+уровня `application/`.
+
+`NewsService` теперь зависит и от `SourceRepository`, не только от
+`NewsRepository` — `saveParsedNews` перед созданием `News` проверяет
+`sourceRepository.findById(sourceId)`, кидает `EntityNotFoundException`
+(→ 404), если пусто. Проверка **после** дедупа по `url`, не до: если
+новость с таким `url` уже есть, метод просто возвращает её и до проверки
+source вообще не доходит — тот же `sourceId`, который был на первый
+вызов, второй раз можно не пересылать (и даже если пересланный отличается
+или битый, на уже сохранённую новость это не влияет).
+
+**Проверено вживую**: `POST /api/news` со случайным `sourceId`
+(`00000000-0000-0000-0000-000000000000`) — раньше упал бы 500 на
+FK-нарушении, теперь `404 {"message": "Источник ... не найден"}`;
+с реальным `sourceId` — по-прежнему 201. 60 юнит-тестов (+2:
+`throwsWhenSourceDoesNotExist`, `deduplicationByUrlWinsBeforeSourceCheck`
+в `NewsServiceTest`), всё зелёное.
+
 ## `src/main/resources/static/` — собранный фронтенд, не исходники
 
 Исходники веб-страницы теперь отдельный проект — [../web/](../web/README.md)
@@ -425,7 +455,7 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (58 тестов, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (60 тестов, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set
