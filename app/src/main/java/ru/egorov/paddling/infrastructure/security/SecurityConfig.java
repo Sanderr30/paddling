@@ -24,11 +24,21 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Единственный защищённый GET — для админ-панели (видит
+                        // и скрытые новости тоже). Правило ДО общего permitAll
+                        // ниже — Spring Security берёт первое совпадение по
+                        // порядку объявления, более специфичное должно идти
+                        // раньше общего.
+                        .requestMatchers(HttpMethod.GET, "/api/news/all")
+                        .authenticated()
                         // Новостной сайт — читать может кто угодно, без ключа.
                         .requestMatchers(HttpMethod.GET, "/api/**")
                         .permitAll()
                         // Собранный React-фронтенд (app/src/main/resources/static/).
-                        .requestMatchers("/", "/index.html", "/assets/**")
+                        // /admin — тоже просто отдаёт index.html (см. SpaController),
+                        // сама проверка ключа происходит на клиенте через
+                        // GET /api/news/all — эту HTML-оболочку незачем прятать.
+                        .requestMatchers("/", "/index.html", "/assets/**", "/admin")
                         .permitAll()
                         // Несуществующий статический файл (404) Spring Boot форвардит
                         // на /error внутренним dispatch — без этой строчки такой

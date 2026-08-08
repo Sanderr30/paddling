@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import ru.egorov.paddling.application.dto.RawNewsItem;
@@ -127,6 +128,32 @@ class NewsServiceTest {
             List<News> result = service.listPublishedNews(NewsCategory.GEAR, 20, 0);
 
             assertEquals(List.of(gearNews.getNewsId()), result.stream().map(News::getNewsId).toList());
+        }
+    }
+
+    @Nested
+    class ListAllNews {
+
+        @Test
+        void includesUnpublishedUnlikeListPublishedNews() {
+            var repo = new FakeNewsRepository();
+            var service = new NewsService(repo);
+            var sourceId = SourceId.newId();
+
+            var visible = service.saveParsedNews(
+                    rawItem("https://rafting.ru/visible"), sourceId);
+            var hidden = service.saveParsedNews(
+                    rawItem("https://rafting.ru/hidden"), sourceId);
+            service.unpublishNews(hidden.getNewsId());
+
+            List<News> all = service.listAllNews(null, 20, 0);
+            List<News> published = service.listPublishedNews(null, 20, 0);
+
+            assertEquals(2, all.size()); // и видимая, и скрытая — для админки
+            assertEquals(1, published.size()); // публичный список — только видимая
+            assertEquals(
+                    Set.of(visible.getNewsId(), hidden.getNewsId()),
+                    all.stream().map(News::getNewsId).collect(java.util.stream.Collectors.toSet()));
         }
     }
 }

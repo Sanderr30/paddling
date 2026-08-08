@@ -41,4 +41,14 @@ class FakeNewsRepository implements NewsRepository {
                 .limit(limit)
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
     }
+
+    @Override
+    public List<News> findAllNews(NewsCategory category, int limit, int offset) {
+        return byId.values().stream()
+                .filter(n -> category == null || n.getCategory() == category)
+                .sorted(Comparator.comparing(News::getPublishedAt).reversed())
+                .skip(offset)
+                .limit(limit)
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+    }
 }

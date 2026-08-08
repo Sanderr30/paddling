@@ -37,6 +37,18 @@ public class NewsController {
                 newsWebMapper.toResponseList(newsService.listPublishedNews(category, limit, offset)));
     }
 
+    // Для админ-панели (web/) — и опубликованные, и скрытые, иначе снятую
+    // с публикации новость неоткуда будет найти и вернуть обратно.
+    // Защищено X-Api-Key — см. SecurityConfig (единственный GET, требующий
+    // ключ, остальные /api/** GET публичны).
+    @GetMapping("/all")
+    public ResponseEntity<List<NewsResponse>> listAll(
+            @RequestParam(required = false) NewsCategory category,
+            @RequestParam(defaultValue = "20") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        return ResponseEntity.ok(newsWebMapper.toResponseList(newsService.listAllNews(category, limit, offset)));
+    }
+
     // Сюда шлёт parser/ (Python) то, что нашёл на сайте-источнике; sourceId
     // берётся заранее из GET /api/sources. Дедуп по url и авто-публикация —
     // внутри NewsService.saveParsedNews (MVP: без модерации).

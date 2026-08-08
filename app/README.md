@@ -11,7 +11,7 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (35 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (36 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
@@ -202,6 +202,7 @@ embeddable `Url`/`Slug`, `SourceIdConverter`, нативный Postgres enum —
 GET  /api/sources                 → 2 активных источника (rusraftfed, skitalets)
 GET  /api/news                    → [] или список, category в JSON строчными ("competitions")
 GET  /api/news?category=GEAR      → фильтр работает
+GET  /api/news/all                → и опубликованные, и скрытые (для админки, требует X-Api-Key)
 POST /api/news                    → 201, дедуп по url (повторный POST того же url — та же новость, не дубликат)
 POST /api/news/{id}/publish       → 200, реально сохраняется в БД
 POST /api/news/{id}/unpublish     → 200, новость пропадает из GET /api/news
@@ -210,6 +211,37 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 Публикация/снятие с публикации проверены полным циклом на реальных
 новостях с rusraftfed.ru (не тестовых данных) — publish → появляется в
 списке, unpublish → пропадает, publish обратно → снова появляется.
+
+## Админ-панель (`GET /api/news/all` + `web/`)
+
+Реальная проблема с моделью MVP "без модерации": `GET /api/news` отдаёт
+только опубликованное — снятую с публикации новость неоткуда найти и
+вернуть обратно, если единственный способ посмотреть список — тот же
+публичный эндпоинт. `NewsRepository.findAllNews` /
+`NewsService.listAllNews` / `GET /api/news/all` — тот же список, но без
+фильтра по `published`, специально для админки в `web/`
+([../web/README.md](../web/README.md)).
+
+- **`SecurityConfig`**: `GET /api/news/all` — единственный защищённый
+  `GET` во всём API, правило объявлено **до** общего `GET /api/**
+  permitAll` — Spring Security берёт первое совпадение по порядку, более
+  специфичное правило должно идти раньше общего.
+- **`SpaController`**: прямой переход на `/admin` (например, из
+  закладки, не с самого сайта) без этого контроллера получил бы честный
+  404 — `WelcomePageHandlerMapping` отдаёт `index.html` только на `/`.
+  `RequestDispatcher.forward("/index.html")` перенаправляет обработку
+  того же запроса на статический файл — без ViewResolver'а/Thymeleaf,
+  которых в проекте нет. Сам путь `/admin` публичный (см.
+  `SecurityConfig`) — это просто HTML-оболочка, проверка ключа происходит
+  на клиенте через `GET /api/news/all`.
+
+**Проверено вживую в браузере**: `/admin` → форма ключа → неверный ключ
+даёт `401` и понятную ошибку в форме → верный ключ (`change-me`) →
+список из 6 новостей с кнопками "Скрыть"/"Опубликовать" → скрыл одну →
+она пропала с публичной `/` (осталось 5), осталась видна в админке с
+пометкой "скрыто" и жёлтой рамкой → опубликовал обратно → снова 6 на
+публичной странице. Кнопка "Выйти" корректно сбрасывает ключ и
+возвращает к форме.
 
 `POST /api/news` дополнительно проверен сквозным прогоном настоящего
 `parser/` (Python, HTTP-клиент) против живого `bootRun` — см.
@@ -303,7 +335,7 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (35 тестов, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (36 тестов, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set

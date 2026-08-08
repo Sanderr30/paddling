@@ -24,6 +24,8 @@
   Java-версии — теперь нормальный React-проект со сборкой. Собирается в
   `app/src/main/resources/static/`, откуда Spring Boot отдаёт его сам
   (без Thymeleaf/отдельного контроллера) — один процесс, один деплой.
+  Два экрана: `/` (публичный список) и `/admin` (модерация — publish/
+  unpublish за `X-Api-Key`, введённым один раз и сохранённым в браузере).
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
   `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
   production** — только локально, для разработки (см. ниже).
@@ -97,16 +99,17 @@ uv run --package paddling-parser python -m parser.main
 - **Java-бэкенд** (`app/`): полностью рабочий. `domain/` + `application/`
   + `infrastructure/persistence/` (Spring Data JPA) + `presentation/`
   (Spring REST) + `infrastructure/security/` написаны и протестированы
-  (35 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
+  (36 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
   ведёт сам, через Liquibase — не зависит от следов старой
   Python/Alembic-эпохи. Публичный HTTP API: `GET /api/news`,
-  `GET /api/sources` — без ограничений; `POST /api/news`,
-  `POST /api/news/{id}/publish|/unpublish` — требуют заголовок
-  `X-Api-Key`.
-- **`web/`**: полностью рабочий React/Vite-фронтенд — список новостей,
-  фильтр по категории. Собирается в `app/.../static/`, откуда Spring Boot
-  отдаёт его как есть. Проверен вживую и в dev-режиме (прокси на живой
-  API), и на прод-сборке.
+  `GET /api/sources` — без ограничений; `GET /api/news/all`,
+  `POST /api/news`, `POST /api/news/{id}/publish|/unpublish` — требуют
+  заголовок `X-Api-Key`.
+- **`web/`**: полностью рабочий React/Vite-фронтенд — публичный список
+  новостей (`/`) + админ-панель (`/admin`, publish/unpublish за ключом).
+  Собирается в `app/.../static/`, откуда Spring Boot отдаёт его как есть.
+  Проверен вживую и в dev-режиме (прокси на живой API), и на
+  прод-сборке, включая полный цикл модерации в браузере.
 - **Python-бэкенд** (был в `app/` до 2026-08-07): полностью рабочая версия
   (use cases, БД, API, web-страница) осталась в истории git, см.
   `git log --oneline` и коммит "Полностью рабочий Python-бэкенд...".

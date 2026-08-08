@@ -18,4 +18,9 @@ public interface NewsJpaRepository extends JpaRepository<News, UUID> {
     List<News> findByPublishedTrueAndCategoryOrderByPublishedAtDesc(NewsCategory category, Pageable pageable);
 
     List<News> findByPublishedTrueOrderByPublishedAtDesc(Pageable pageable);
+
+    // Для админ-панели — без фильтра по published, в отличие от пары выше.
+    List<News> findByCategoryOrderByPublishedAtDesc(NewsCategory category, Pageable pageable);
+
+    List<News> findAllByOrderByPublishedAtDesc(Pageable pageable);
 }

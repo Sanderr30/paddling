@@ -44,6 +44,13 @@ public class NewsService {
         return newsRepository.findPublished(category, limit, offset);
     }
 
+    // Для админ-панели — и опубликованные, и скрытые. Доступ ограничен на
+    // уровне presentation/ (SecurityConfig), не здесь: сервис сам по себе
+    // не знает про X-Api-Key, это не его забота.
+    public List<News> listAllNews(NewsCategory category, int limit, int offset) {
+        return newsRepository.findAllNews(category, limit, offset);
+    }
+
     public News publishNews(NewsId newsId) {
         News news = findNewsOrThrow(newsId);
         news.publish();

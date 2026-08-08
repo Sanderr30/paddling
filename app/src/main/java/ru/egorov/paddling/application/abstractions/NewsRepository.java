@@ -16,4 +16,8 @@ public interface NewsRepository {
     Optional<News> findByUrl(Url url);
 
     List<News> findPublished(NewsCategory category, int limit, int offset);
+
+    // Для админ-панели: и опубликованные, и скрытые — иначе снятую с
+    // публикации новость неоткуда будет найти и вернуть обратно.
+    List<News> findAllNews(NewsCategory category, int limit, int offset);
 }

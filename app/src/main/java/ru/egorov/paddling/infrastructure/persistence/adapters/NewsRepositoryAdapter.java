@@ -44,4 +44,12 @@ public class NewsRepositoryAdapter implements NewsRepository {
                 ? jpaRepository.findByPublishedTrueOrderByPublishedAtDesc(pageable)
                 : jpaRepository.findByPublishedTrueAndCategoryOrderByPublishedAtDesc(category, pageable);
     }
+
+    @Override
+    public List<News> findAllNews(NewsCategory category, int limit, int offset) {
+        var pageable = PageRequest.of(offset / limit, limit);
+        return category == null
+                ? jpaRepository.findAllByOrderByPublishedAtDesc(pageable)
+                : jpaRepository.findByCategoryOrderByPublishedAtDesc(category, pageable);
+    }
 }

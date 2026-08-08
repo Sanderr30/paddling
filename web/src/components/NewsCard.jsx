@@ -1,9 +1,19 @@
 import { CATEGORY_LABELS } from '../constants/categories.js'
 import { formatDate, truncate } from '../utils/format.js'
 
-export function NewsCard({ news }) {
+// actions — опциональный React-узел (кнопки для админки). На публичной
+// странице не передаётся вообще — компонент один на оба экрана, не
+// дублируем разметку карточки в отдельном AdminNewsCard.
+export function NewsCard({ news, actions }) {
+  const isHidden = news.published === false
+
   return (
-    <article className="bg-white rounded-lg shadow-sm border border-slate-100 p-4 flex gap-4">
+    <article
+      className={
+        'bg-white rounded-lg shadow-sm border p-4 flex gap-4 ' +
+        (isHidden ? 'border-amber-300 bg-amber-50' : 'border-slate-100')
+      }
+    >
       {news.imageUrl && (
         <img
           src={news.imageUrl}
@@ -11,7 +21,7 @@ export function NewsCard({ news }) {
           className="w-28 h-20 object-cover rounded flex-shrink-0 hidden sm:block"
         />
       )}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <a
           href={news.url}
           target="_blank"
@@ -22,8 +32,10 @@ export function NewsCard({ news }) {
         </a>
         <p className="text-sm text-slate-500 mt-1">
           {formatDate(news.publishedAt)} · {CATEGORY_LABELS[news.category] ?? news.category}
+          {isHidden && <span className="ml-2 font-medium text-amber-700">скрыто</span>}
         </p>
         {news.summary && <p className="text-slate-700 mt-2">{truncate(news.summary, 220)}</p>}
+        {actions && <div className="mt-3">{actions}</div>}
       </div>
     </article>
   )
