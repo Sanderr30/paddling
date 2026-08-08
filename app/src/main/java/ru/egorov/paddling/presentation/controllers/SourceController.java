@@ -1,5 +1,6 @@
 package ru.egorov.paddling.presentation.controllers;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -51,7 +52,7 @@ public class SourceController {
     }
 
     @PostMapping
-    public ResponseEntity<SourceResponse> create(@RequestBody SourceCreateRequest request) {
+    public ResponseEntity<SourceResponse> create(@Valid @RequestBody SourceCreateRequest request) {
         var source = sourceService.createSource(
                 request.name(), new Slug(request.slug()), new Url(request.baseUrl()));
         return ResponseEntity.status(HttpStatus.CREATED).body(sourceWebMapper.toResponse(source));
@@ -59,7 +60,7 @@ public class SourceController {
 
     @PutMapping("/{sourceId}")
     public ResponseEntity<SourceResponse> update(
-            @PathVariable UUID sourceId, @RequestBody SourceUpdateRequest request) {
+            @PathVariable UUID sourceId, @Valid @RequestBody SourceUpdateRequest request) {
         var source = sourceService.updateSource(
                 new SourceId(sourceId), request.name(), new Url(request.baseUrl()));
         return ResponseEntity.ok(sourceWebMapper.toResponse(source));

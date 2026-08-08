@@ -1,5 +1,6 @@
 package ru.egorov.paddling.presentation.controllers;
 
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -53,7 +54,7 @@ public class NewsController {
     // берётся заранее из GET /api/sources. Дедуп по url и авто-публикация —
     // внутри NewsService.saveParsedNews (MVP: без модерации).
     @PostMapping
-    public ResponseEntity<NewsResponse> ingest(@RequestBody NewsIngestRequest request) {
+    public ResponseEntity<NewsResponse> ingest(@Valid @RequestBody NewsIngestRequest request) {
         var news = newsService.saveParsedNews(
                 newsWebMapper.toRawNewsItem(request), new SourceId(request.sourceId()));
         return ResponseEntity.status(HttpStatus.CREATED).body(newsWebMapper.toResponse(news));

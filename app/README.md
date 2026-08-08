@@ -11,7 +11,7 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (44 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (58 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
@@ -291,6 +291,56 @@ name/baseUrl; `deactivate` убирает источник из `GET /api/source
 возвращает обратно. 44 юнит-теста (+8 в `SourceServiceTest`), все
 зелёные.
 
+## Bean Validation на границе HTTP
+
+⚠️ **Реальная находка**, всплывшая при сверке с car dealership:
+`spring-boot-starter-validation` был подключён в `build.gradle` с самого
+начала (см. `presentation/` ниже), но **не использовался нигде** — ни
+одной `@NotBlank`/`@NotNull`/`@Valid` во всём проекте. У референса —
+системно, на каждом `*CreateRequest`. Конкретное следствие для нас:
+`NewsIngestRequest.publishedAt`/`sourceId` не были защищены вообще ни на
+каком уровне (в отличие от `title`/`url`, которые ловит `News`- и
+`Url`-конструктор) — `POST /api/news` без `publishedAt` падал не в
+понятный 400, а в сырой 500 от `NOT NULL`-ограничения БД где-то в недрах
+Hibernate.
+
+- **`@NotBlank`/`@NotNull` на `NewsIngestRequest`, `SourceCreateRequest`,
+  `SourceUpdateRequest`** (`jakarta.validation.constraints`, прямо на
+  компонентах record'ов — Hibernate Validator 8+/9+ полностью поддерживает
+  аннотации на record-полях). `summary`/`imageUrl` в `NewsIngestRequest`
+  сознательно без аннотаций — оба опциональны по домену (`News`-конструктор
+  сам подставляет `""` для `null summary`, `imageUrl` может быть `null`).
+- **`slug`/`baseUrl` в `SourceCreateRequest`/`SourceUpdateRequest` и так
+  были бы отловлены** — `Slug`/`Url`-конструкторы уже кидают
+  `DomainValidationException` на пустое/битое значение, `name` — через
+  проверку в `Source`-конструкторе (`updateSource` — через свою, `Source.
+  setName()`, голый Lombok-сеттер, этого не делает). Аннотации здесь не
+  затыкают реальную дыру, а дают тот же результат раньше, на границе HTTP,
+  и тем же однообразным способом, что и везде — системная практика, а не
+  точечная заплатка только там, где нашли баг.
+- **`GlobalExceptionHandler.handleInvalidRequestBody`** —
+  `@ExceptionHandler(MethodArgumentNotValidException.class)` (то, что
+  реально кидает Spring при провале `@Valid`, не `DomainValidationException`
+  — другой источник ошибки). Формат ответа тот же `{message, time}`, что и
+  у остальных исключений — единая граница API, а не два разных формата на
+  два разных источника отказа. Несколько невалидных полей — сообщения
+  через `; ` в одну строку (`"publishedAt: ...; sourceId: ..."`).
+
+**Тесты — без Spring-контекста**: `@WebMvcTest` недоступен офлайн в этой
+версии Spring Boot (см. раздел `infrastructure/security/` ниже), но
+Bean Validation можно проверить и без него — `Validation.
+buildDefaultValidatorFactory().getValidator()` (чистый Jakarta Validation
+API) валидирует record прямо в юнит-тесте, без Spring вообще.
+`NewsIngestRequestValidationTest`, `SourceRequestValidationTest` — 14
+новых тестов, проверяют саму разметку аннотаций.
+
+**Проверено вживую (то, ради чего всё затевалось)**: `POST /api/news`
+без `publishedAt`/`sourceId` — раньше 500, теперь `400
+{"message": "publishedAt: Поле 'publishedAt' обязательно; sourceId: ..."}`;
+пустой `title`/`name` — аналогично понятный 400; валидный запрос
+по-прежнему проходит и сохраняется как раньше (201, реальная новость).
+58 юнит-тестов, всё зелёное.
+
 ## `src/main/resources/static/` — собранный фронтенд, не исходники
 
 Исходники веб-страницы теперь отдельный проект — [../web/](../web/README.md)
@@ -375,7 +425,7 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (44 теста, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (58 тестов, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set

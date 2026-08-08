@@ -1,8 +1,10 @@
 package ru.egorov.paddling.presentation.exceptionhandling;
 
 import java.time.LocalDateTime;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
@@ -26,5 +28,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ExceptionResponse> handleValidation(DomainValidationException exception) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new ExceptionResponse(exception.getMessage(), LocalDateTime.now()));
+    }
+
+    // @Valid на *Request (см. presentation/dto/request/) кидает именно это
+    // исключение, не DomainValidationException — другой источник (Jakarta
+    // Bean Validation на границе HTTP, а не проверка внутри домена), но
+    // тот же формат ответа, что и у остальных ошибок: единая граница API,
+    // не два разных формата на две причины отказа.
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ExceptionResponse> handleInvalidRequestBody(MethodArgumentNotValidException exception) {
+        String message = exception.getBindingResult().getFieldErrors().stream()
+                .map(error -> error.getField() + ": " + error.getDefaultMessage())
+                .collect(Collectors.joining("; "));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ExceptionResponse(message, LocalDateTime.now()));
     }
 }
