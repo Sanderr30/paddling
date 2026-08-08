@@ -5,3 +5,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/002-seed-sources.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/003-create-admin-users-table.sql
+      relativeToChangelogFile: false

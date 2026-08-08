@@ -16,9 +16,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 // Простейшая машинная авторизация: общий секрет в заголовке X-Api-Key.
-// Не JWT/OAuth2 — сознательно: единственные вызывающие write-эндпоинты
-// сейчас — parser/ (машина, не человек) и ручные curl-вызовы для
-// модерации, полноценных пользователей заводить рано (см. app/README.md).
+// ⚠️ С появлением JwtAuthFilter (логин для /admin) область этого фильтра
+// сузилась: раньше ключ годился на все write-эндпоинты, теперь — только
+// на POST /api/news (ingest), единственное, что реально делает parser/.
+// Человеку (в /admin) для publish/unpublish и CRUD источников теперь
+// нужен логин, не ключ — см. JwtAuthFilter, SecurityConfig различает их
+// через hasAuthority(ROLE_SERVICE/ROLE_ADMIN).
 //
 // Фильтр только ПРОСТАВЛЯЕТ аутентификацию, если ключ верный — само
 // решение "пускать или нет" остаётся за SecurityConfig.authorizeHttpRequests,

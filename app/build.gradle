@@ -29,6 +29,14 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-liquibase'
     implementation 'org.springframework.boot:spring-boot-starter-security'
+    // Самовыпущенный JWT для логина в /admin (не OAuth2 resource server —
+    // своего внешнего identity-провайдера нет и не планируется, мы сами
+    // и выпускаем, и проверяем токен). jjwt — самый частый выбор именно
+    // для этого сценария, лёгкий, без auto-configuration магии Spring
+    // Security oauth2, которая заточена под внешние JWK-эндпоинты.
+    implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
     implementation "org.mapstruct:mapstruct:${mapstructVersion}"
     annotationProcessor "org.mapstruct:mapstruct-processor:${mapstructVersion}"
     runtimeOnly 'org.postgresql:postgresql'

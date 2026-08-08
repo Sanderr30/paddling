@@ -11,13 +11,17 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (60 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (67 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
 
-# Write-эндпоинты требуют заголовок (см. infrastructure/security/ ниже):
+# Ingest (только parser/) — X-Api-Key:
 curl -X POST localhost:8081/api/news -H "X-Api-Key: change-me" -H "Content-Type: application/json" -d '{...}'
+
+# Модерация/CRUD (только человек) — сначала логин, дефолт admin/change-me:
+curl -X POST localhost:8081/api/auth/login -H "Content-Type: application/json" -d '{"username":"admin","password":"change-me"}'
+# → {"token": "..."} — дальше Authorization: Bearer <token>
 ```
 
 ## `domain/` — ядро, но теперь **с JPA-аннотациями прямо на классах**
@@ -392,11 +396,13 @@ FK-нарушении, теперь `404 {"message": "Источник ... не 
 
 Раньше `POST /api/news`, `publish`/`unpublish` были открыты всем — реальная
 дыра, которую флагали с самого появления `presentation/`. Закрыто общим
-секретом в заголовке (`X-Api-Key`), не JWT/OAuth2 с пользователями: единственные,
-кто зовёт write-эндпоинты — `parser/` (машина) и ручные curl-вызовы для
-модерации, полноценных пользователей заводить рано (обсуждали и выбрали
-явно, 3 варианта — API-key/HTTP Basic/JWT — API-key ближе всего к
-реальным вызывающим).
+секретом в заголовке (`X-Api-Key`) — на момент внедрения сознательно не
+JWT/OAuth2: единственный, кто звал write-эндпоинты, был `parser/`
+(машина) плюс ручные curl-вызовы для модерации. ⚠️ **С тех пор появился
+второй потребитель — человек в `/admin`**, и для него `X-Api-Key` не
+годится (2026-08-08, см. подраздел "Логин и JWT" ниже): ключ остался, но
+сузился строго до `POST /api/news` (работа `parser/`), для человека —
+полноценный логин.
 
 - **`ApiKeyAuthFilter.java`** — `OncePerRequestFilter`, сверяет заголовок
   `X-Api-Key` с `app.security.api-key` (`application.yml`,
@@ -407,14 +413,20 @@ FK-нарушении, теперь `404 {"message": "Источник ... не 
   префикса секрета). Фильтр только проставляет аутентификацию при верном
   ключе — "пускать или нет" остаётся за `SecurityConfig`, как и полагается
   в Spring Security (кто ты / что тебе можно — разные ответственности).
-- **`SecurityConfig.java`** — `GET /api/**` и статика (`/`, `/assets/**`)
-  публичны, всё остальное под `/api/**` требует аутентификации. `CSRF`
-  выключен (не cookie/session-based API), `SessionCreationPolicy.STATELESS`
-  (не заводим лишнюю `JSESSIONID`). ⚠️ **Реальная находка**: несуществующий
+- **`SecurityConfig.java`** — `GET /api/**` и статика (`/`, `/assets/**`,
+  `/admin`) публичны. ⚠️ **С появлением ролей (2026-08-08) правила не
+  просто `authenticated()`, а `hasAuthority(...)`** — `POST /api/news`
+  требует именно `ROLE_SERVICE` (только `ApiKeyAuthFilter` его выдаёт),
+  всё остальное защищённое — именно `ROLE_ADMIN` (только `JwtAuthFilter`).
+  Без этого разделения общий `authenticated()` означал бы, что ключ от
+  `parser/` параллельно годился бы и на `publish`/CRUD источников — а
+  смысл логина именно в том, чтобы это было не так. `CSRF` выключен (не
+  cookie/session-based API), `SessionCreationPolicy.STATELESS` (не заводим
+  лишнюю `JSESSIONID`). ⚠️ **Реальная находка**: несуществующий
   статический файл (404) Spring Boot форвардит внутренним dispatch на
   `/error` — без явного `permitAll()` для `/error` такой forward сам
-  попадал под `anyRequest().authenticated()` и отдавал 401 вместо честного
-  404 (поймано вживую, не в теории — см. ниже).
+  попадал под общее правило и отдавал 401 вместо честного 404 (поймано
+  вживую, не в теории — см. ниже).
 - **`ApiKeyAuthEntryPoint.java`** — без ключа/с неверным ключом Spring
   Security сам вернул бы голый 401/403 без тела; здесь отдаётся тот же
   `{message, time}`, что и `GlobalExceptionHandler` для доменных исключений
@@ -443,6 +455,66 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 живого `bootRun` — 6 материалов с rusraftfed.ru, все `POST /api/news` →
 201, повторный прогон не создал дубликатов.
 
+### Логин и JWT (2026-08-08)
+
+Пользователь явно попросил "полноценный логин" вместо общего ключа для
+`/admin`. Развилка (спросили явно, `AskUserQuestion`): полностью заменить
+`X-Api-Key` логином и на `parser/` тоже, или гибрид — оставить ключ
+только для `parser/`, добавить логин рядом. Выбрали **гибрид**: `parser/`
+— машина, ей некому вводить пароль, `X-Api-Key` для неё — правильный
+инструмент; для человека в браузере — логин.
+
+- **`domain/entities/AdminUser.java`** — `username` + `passwordHash`
+  (bcrypt, `PasswordEncoder` из Spring Security). Один аккаунт, без ролей
+  (единственная роль и так "админ") и без регистрации/сброса пароля —
+  не тот масштаб.
+- **`AdminUserBootstrap.java`** — `ApplicationRunner`, не Liquibase-сид:
+  если аккаунта с `app.security.admin-username` ещё нет — создаёт его из
+  `ADMIN_USERNAME`/`ADMIN_PASSWORD` (`change-me` дефолт для dev, тот же
+  принцип, что и `api-key`). Не трогает уже существующий аккаунт — иначе
+  руками смененный пароль слетал бы на дефолтный при каждом рестарте.
+- **`JwtService.java`** — самовыпущенный JWT (HS256, библиотека `jjwt`,
+  не `spring-security-oauth2-jose`: та экосистема заточена под внешние
+  JWK-эндпоинты внешнего identity-провайдера, у нас его нет и не будет —
+  сами выпускаем, сами проверяем). `app.security.jwt-secret`, 12 часов
+  жизни токена.
+- **`AdminAuthService.java`** (`application/services/`) — логин:
+  проверяет пароль (`passwordEncoder.matches`), выдаёт токен. ⚠️
+  **Сознательное отступление от направления зависимостей**: единственное
+  место в `application/`, напрямую использующее класс из
+  `infrastructure/` (`JwtService`) — заводить порт ради одного
+  вызывающего не показалось оправданным, тот же уровень прагматизма, что
+  и решение "домен = JPA Entity" (см. `domain/` выше).
+- **`JwtAuthFilter.java`** — параллельно `ApiKeyAuthFilter`, не вместо:
+  проверяет `Authorization: Bearer <jwt>`, при валидном токене выдаёт
+  `ROLE_ADMIN` (`ApiKeyAuthFilter` выдаёт `ROLE_SERVICE`) — так
+  `SecurityConfig` различает "кто это" и раздаёт разные права.
+- **`AuthController.java`** — `POST /api/auth/login`, единственный
+  публичный `POST` во всём API (иначе первый токен получить неоткуда).
+- **`AuthenticationFailedException`** (`domain/exceptions/shared/`) →
+  401 через `GlobalExceptionHandler`, тот же `{message, time}`. Одно
+  сообщение и на "нет такого username", и на "неверный пароль" — не
+  подсказываем, что именно не так (иначе по ответу можно перебором
+  вычислять существующие username'ы).
+
+**Тесты — без Spring-контекста**, как и весь `infrastructure/security/`
+до этого: `JwtServiceTest` (issue/validate по кругу, подделанная подпись
+и токен от другого секрета отклоняются) и `AdminAuthServiceTest`
+(`FakeAdminUserRepository`, реальный `BCryptPasswordEncoder`/`JwtService`
+— неверный пароль/несуществующий username кидают
+`AuthenticationFailedException`). 7 новых тестов.
+
+**Проверено вживую**: `POST /api/auth/login` с неверным паролем — 401;
+с верным (`admin`/`change-me` из дефолтного бутстрапа) — `{"token": "..."}`,
+реальный JWT. Дальше — ровно то разделение ролей, ради которого всё
+затевалось: JWT на `GET /api/news/all` — 200, но тот же JWT на
+`POST /api/news` — 403 (`ROLE_ADMIN`, а нужен `ROLE_SERVICE`);
+`X-Api-Key` на `GET /api/news/all` — тоже 403 (обратная сторона того же
+разделения — ключ, дающий `ROLE_SERVICE`, туда, где нужен `ROLE_ADMIN`);
+`X-Api-Key` на `POST /api/news` — по-прежнему 201, эта работа за ним и
+осталась. JWT на `publish`/`unpublish` реальной новости — рабочий полный
+цикл. 67 юнит-тестов + 1 интеграционный, всё зелёное.
+
 ## Чего ещё нет
 
 - Полноценных пользователей/ролей нет — один общий секрет на все
@@ -455,7 +527,7 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (60 тестов, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (67 тестов, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set

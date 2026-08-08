@@ -19,11 +19,16 @@ spring:
 server:
   port: 8081
 
-# Общий секрет для write-эндпоинтов (POST /api/news, publish/unpublish) —
-# см. security/ApiKeyAuthFilter. Не пользовательский логин: единственный
-# "клиент" сейчас — parser/ (машина) + ручные curl-вызовы для модерации,
-# заводить полноценных пользователей ради этого рано. На проде — реальный
-# случайный секрет через переменную окружения, "change-me" только для dev.
+# api-key — только для parser/ (POST /api/news, машина). Publish/unpublish
+# и CRUD источников теперь за логином (admin-username/admin-password —
+# аккаунт заводится сам при первом старте, см. AdminUserBootstrap; смена
+# пароля потом — не отсюда, руками в БД, регистрации/сброса пароля нет).
+# jwt-secret подписывает выданные токены (HS256, нужно 32+ байт) — "change-me..."
+# ниже валиден по длине для dev, но это не секрет, который стоит доверять
+# на проде — как и остальные "change-me" здесь, только для локальной разработки.
 app:
   security:
     api-key: ${API_KEY:change-me}
+    admin-username: ${ADMIN_USERNAME:admin}
+    admin-password: ${ADMIN_PASSWORD:change-me}
+    jwt-secret: ${JWT_SECRET:change-me-change-me-change-me-change-me-dev-only}

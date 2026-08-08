@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import ru.egorov.paddling.domain.exceptions.shared.AuthenticationFailedException;
 import ru.egorov.paddling.domain.exceptions.shared.DomainValidationException;
 import ru.egorov.paddling.domain.exceptions.shared.EntityNotFoundException;
 import ru.egorov.paddling.presentation.dto.response.shared.ExceptionResponse;
@@ -27,6 +28,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DomainValidationException.class)
     public ResponseEntity<ExceptionResponse> handleValidation(DomainValidationException exception) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ExceptionResponse(exception.getMessage(), LocalDateTime.now()));
+    }
+
+    // POST /api/auth/login с неверным логином/паролем — не "не нашли
+    // сущность" (404 сюда не подходит семантически) и не про попытку без
+    // токена вообще (это ApiKeyAuthEntryPoint/401 без тела-исключения) —
+    // отдельный случай: запрос дошёл, тело валидно, но предъявленные
+    // credentials не подошли. Тоже 401, тот же формат {message, time}.
+    @ExceptionHandler(AuthenticationFailedException.class)
+    public ResponseEntity<ExceptionResponse> handleAuthenticationFailed(AuthenticationFailedException exception) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(new ExceptionResponse(exception.getMessage(), LocalDateTime.now()));
     }
 
