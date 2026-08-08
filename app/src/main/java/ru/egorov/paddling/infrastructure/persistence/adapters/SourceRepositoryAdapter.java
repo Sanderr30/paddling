@@ -37,4 +37,11 @@ public class SourceRepositoryAdapter implements SourceRepository {
     public List<Source> findActive() {
         return jpaRepository.findByActiveTrue();
     }
+
+    @Override
+    public List<Source> findAll() {
+        // JpaRepository.findAll() уже даёт то, что нужно — своего
+        // derived query заводить незачем, в отличие от findByActiveTrue.
+        return jpaRepository.findAll();
+    }
 }

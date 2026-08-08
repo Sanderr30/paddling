@@ -11,7 +11,7 @@ Gradle-проект (`ru.egorov.paddling`), не участвует в uv worksp
 ## Быстрый старт
 
 ```bash
-./gradlew test              # юнит-тесты, офлайн, без БД (36 шт.)
+./gradlew test              # юнит-тесты, офлайн, без БД (44 шт.)
 docker compose up -d        # из корня репозитория — поднять Postgres
 ./gradlew bootRun           # схему создаёт Liquibase сам, при первом запуске на пустой БД
 ./gradlew integrationTest   # реальный save/find через Spring Data JPA на живом Postgres
@@ -77,10 +77,13 @@ curl -X POST localhost:8081/api/news -H "X-Api-Key: change-me" -H "Content-Type:
 - **`services/NewsService.java`** — один сервис, несколько методов
   (`saveParsedNews`, `listPublishedNews`, `publishNews`, `unpublishNews`).
   `@Service`, синхронный (без async/await).
-- **`services/SourceService.java`** — `listActiveSources()`, тонкая
-  обёртка над `SourceRepository.findActive()`. Нужен для симметрии с
-  `NewsController` → `NewsService`: `SourceController` тоже ходит через
-  сервис, а не напрямую в repository-порт.
+- **`services/SourceService.java`** — `listActiveSources`/`listAllSources`
+  (симметрия с `NewsService`) + `createSource`/`updateSource`/
+  `activateSource`/`deactivateSource` — полный CRUD (см. отдельный
+  раздел ниже). `createSource` сам проверяет дубликат `slug`
+  (`DomainValidationException`, не голый 500 от Postgres-констрейнта);
+  `updateSource` сам проверяет непустое имя — `Source.setName()` (Lombok)
+  этого не делает.
 
 ## `infrastructure/persistence/` — Spring Data JPA слой
 
@@ -164,12 +167,11 @@ embeddable `Url`/`Slug`, `SourceIdConverter`, нативный Postgres enum —
   `POST /api/news/{newsId}/publish`, `POST /api/news/{newsId}/unpublish`.
   Без `/v1`-префикса — короче, чем в Python-версии, ближе к вашему
   `/api/catalog`.
-- **`controllers/SourceController.java`** — `GET /api/sources`, только
-  чтение, только активные (`SourceService.listActiveSources()`). Нужен
-  `parser/`, чтобы узнать, что парсить и какой `sourceId` подставлять в
-  ingest. Полноценного CRUD для источников нет — заводятся
-  Liquibase-миграцией (`db/changelog/002-seed-sources.sql`), не через API;
-  этого достаточно, пока источников два и добавляются они редко.
+- **`controllers/SourceController.java`** — `GET /api/sources` (только
+  активные, публичный) для `parser/` + полноценный CRUD для управления
+  (см. отдельный раздел ниже). Изначально источники заводились только
+  Liquibase-миграцией — теперь миграция нужна только для сида двух
+  стартовых, дальше можно через API.
 - **`dto/request/news/NewsIngestRequest.java`** — тело `POST /api/news`
   (`title`, `url`, `category`, `publishedAt`, `summary`, `imageUrl`,
   `sourceId`). `category` — обычная строка вида `"GEAR"` (`Enum.name()`),
@@ -248,6 +250,47 @@ POST /api/news/{случайный-id}/publish → 404 {"message": "...", "time"
 [../parser/README.md](../parser/README.md#реально-проверено-вживую-2026-08-07):
 6 материалов с rusraftfed.ru, повторный прогон не создал дубликатов.
 
+## CRUD для источников
+
+Раньше источник заводился только Liquibase-миграцией — неудобно даже для
+двух источников, ещё менее удобно, когда их станет больше. Полный набор
+теперь в `SourceController`:
+
+```
+GET    /api/sources           → активные, публичный (как раньше)
+GET    /api/sources/all       → и активные, и деактивированные — X-Api-Key
+POST   /api/sources           → создать — X-Api-Key
+PUT    /api/sources/{id}      → обновить name/baseUrl (полная замена, не partial-patch) — X-Api-Key
+POST   /api/sources/{id}/activate    → X-Api-Key
+POST   /api/sources/{id}/deactivate  → X-Api-Key
+```
+
+Осознанно **нет `DELETE`**: `news.source_id` — `ON DELETE RESTRICT`,
+реальное удаление почти всегда упёрлось бы в привязанные новости.
+`deactivate` — практический аналог удаления (пропадает из `GET
+/api/sources`, из парсинга и с публичного вида), но данные и история не
+теряются.
+
+`SourceService.createSource` проверяет дубликат `slug` **до** записи в
+БД (`findBySlug` → `DomainValidationException` → 400 с понятным
+сообщением) — без этой проверки Postgres всё равно не пустил бы дубликат
+(`unique`-констрейнт на `slug`/`base_url`), но там это был бы голый 500
+(`DataIntegrityViolationException`), а не осмысленная ошибка для того,
+кто заводит источник через API.
+
+`SourceService.updateSource` тоже проверяет непустое имя сам — в отличие
+от `new Source(...)`, `Source.setName()` (голый Lombok-сеттер) эту
+проверку не делает, апдейтом можно было бы молча стереть имя в пустую
+строку.
+
+**Проверено вживую**: создание без ключа → 401; с ключом → 201;
+повторное создание с тем же `slug` → 400 с понятным сообщением;
+`GET /api/sources` сразу видит новый активный источник; `PUT` меняет
+name/baseUrl; `deactivate` убирает источник из `GET /api/sources`, но он
+остаётся виден в `GET /api/sources/all` с `"active": false`; `activate`
+возвращает обратно. 44 юнит-теста (+8 в `SourceServiceTest`), все
+зелёные.
+
 ## `src/main/resources/static/` — собранный фронтенд, не исходники
 
 Исходники веб-страницы теперь отдельный проект — [../web/](../web/README.md)
@@ -325,9 +368,6 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 - Полноценных пользователей/ролей нет — один общий секрет на все
   write-эндпоинты, без разделения "парсер" vs "модератор". Осознанное
   упрощение под текущий масштаб (см. выше), не забытое.
-- CRUD для источников через API — сейчас только `GET /api/sources`
-  (чтение). Новый источник заводится Liquibase-миграцией, не через
-  запрос.
 - `bot/` (Python) не начат.
 - `deploy/systemd/paddling-app.service` и `deploy/nginx/paddling.conf`
   всё ещё описывают Python/FastAPI-версию — не переписаны под
@@ -335,7 +375,7 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Тесты
 
-- **`src/test/`** — юнит-тесты, без БД, быстрые (36 тестов, `./gradlew test`).
+- **`src/test/`** — юнит-тесты, без БД, быстрые (44 теста, `./gradlew test`).
   `FakeNewsRepository`/`FakeSourceRepository` — in-memory реализации
   портов для тестов `NewsService`/`SourceService`.
 - **`src/integrationTest/`** — с реальным Postgres, отдельный source set

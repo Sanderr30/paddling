@@ -24,12 +24,12 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Единственный защищённый GET — для админ-панели (видит
-                        // и скрытые новости тоже). Правило ДО общего permitAll
-                        // ниже — Spring Security берёт первое совпадение по
-                        // порядку объявления, более специфичное должно идти
-                        // раньше общего.
-                        .requestMatchers(HttpMethod.GET, "/api/news/all")
+                        // Защищённые GET — для админ-панели (видят скрытые
+                        // новости/неактивные источники тоже). Правила ДО общего
+                        // permitAll ниже — Spring Security берёт первое
+                        // совпадение по порядку объявления, более специфичное
+                        // должно идти раньше общего.
+                        .requestMatchers(HttpMethod.GET, "/api/news/all", "/api/sources/all")
                         .authenticated()
                         // Новостной сайт — читать может кто угодно, без ключа.
                         .requestMatchers(HttpMethod.GET, "/api/**")

@@ -32,4 +32,9 @@ class FakeSourceRepository implements SourceRepository {
     public List<Source> findActive() {
         return byId.values().stream().filter(Source::isActive).toList();
     }
+
+    @Override
+    public List<Source> findAll() {
+        return List.copyOf(byId.values());
+    }
 }

@@ -9,4 +9,5 @@ public class SourceResponse {
     private String name;
     private String slug;
     private String baseUrl;
+    private boolean active;
 }

@@ -99,12 +99,14 @@ uv run --package paddling-parser python -m parser.main
 - **Java-бэкенд** (`app/`): полностью рабочий. `domain/` + `application/`
   + `infrastructure/persistence/` (Spring Data JPA) + `presentation/`
   (Spring REST) + `infrastructure/security/` написаны и протестированы
-  (36 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
+  (44 юнит-теста + 1 интеграционный на реальном Postgres). Схему БД
   ведёт сам, через Liquibase — не зависит от следов старой
   Python/Alembic-эпохи. Публичный HTTP API: `GET /api/news`,
-  `GET /api/sources` — без ограничений; `GET /api/news/all`,
-  `POST /api/news`, `POST /api/news/{id}/publish|/unpublish` — требуют
-  заголовок `X-Api-Key`.
+  `GET /api/sources` — без ограничений; `GET /api/news/all|/api/sources/all`,
+  `POST /api/news|/api/sources`, `PUT /api/sources/{id}`,
+  `POST /api/news/{id}/publish|/unpublish`,
+  `POST /api/sources/{id}/activate|/deactivate` — требуют заголовок
+  `X-Api-Key`. Полный CRUD для источников — не только сид-миграцией.
 - **`web/`**: полностью рабочий React/Vite-фронтенд — публичный список
   новостей (`/`) + админ-панель (`/admin`, publish/unpublish за ключом).
   Собирается в `app/.../static/`, откуда Spring Boot отдаёт его как есть.

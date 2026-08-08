@@ -15,4 +15,8 @@ public interface SourceRepository {
     Optional<Source> findBySlug(Slug slug);
 
     List<Source> findActive();
+
+    // Для админ-панели/API управления источниками — и активные, и
+    // деактивированные, в отличие от findActive() выше.
+    List<Source> findAll();
 }
