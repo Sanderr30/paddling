@@ -558,13 +558,63 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 
 ## Чего ещё нет
 
-- Полноценных пользователей/ролей нет — один общий секрет на все
-  write-эндпоинты, без разделения "парсер" vs "модератор". Осознанное
-  упрощение под текущий масштаб (см. выше), не забытое.
+- Ролей несколько уровней (например "модератор" отдельно от "супер-админа")
+  нет — только один аккаунт с одной ролью `ROLE_ADMIN` (см. "Логин и JWT"
+  выше). Осознанное упрощение под текущий масштаб ("один админ"), не
+  забытое — колонки `role` в `admin_users` нет вообще, `JwtAuthFilter`
+  жёстко присваивает `ROLE_ADMIN` любому валидному токену.
 - `bot/` (Python) не начат.
 - `deploy/systemd/paddling-app.service` и `deploy/nginx/paddling.conf`
   всё ещё описывают Python/FastAPI-версию — не переписаны под
-  `java -jar`/Spring Boot.
+  `java -jar`/Spring Boot (сам jar уже собран и проверен, см. ниже —
+  осталось переписать сами конфиги и один раз прогнать на реальном VPS).
+
+## Сборка исполняемого jar (`./gradlew bootJar`)
+
+Всё локальное тестирование этой и прошлых сессий шло через
+`./gradlew bootRun` — Gradle держит процесс сам. На VPS так не запускают
+(systemd должен управлять голым процессом, без Gradle) — нужен
+исполняемый fat-jar и `java -jar`. Ни разу не проверялось до 2026-08-09 —
+реальный риск, что упаковка ресурсов (Liquibase changelog, `static/`)
+вела бы себя иначе внутри jar, чем при запуске из classpath на диске.
+
+Плагин `org.springframework.boot` уже подключён без доп. конфигурации —
+`bootJar` работает из коробки, сам находит `PaddlingApplication` как
+`Start-Class` (манифест: `Main-Class: ...JarLauncher`, `Start-Class:
+ru.egorov.paddling.PaddlingApplication`).
+
+```bash
+./gradlew bootJar --offline   # → build/libs/paddling-app-java-1.0-SNAPSHOT.jar (~66 МБ)
+```
+
+**Проверено вживую (2026-08-09), не только что jar собрался:**
+Postgres поднят (`docker compose`), затем **напрямую**, без Gradle:
+
+```bash
+API_KEY=prod-test-api-key-12345 \
+ADMIN_USERNAME=deploytest \
+ADMIN_PASSWORD=deploytest-password-987 \
+JWT_SECRET=prod-test-jwt-secret-must-be-at-least-32-bytes-long-xyz \
+java -jar build/libs/paddling-app-java-1.0-SNAPSHOT.jar
+```
+
+Старт за 3.1 сек, Liquibase отработал (0 новых changesets — схема уже
+была), `AdminUserBootstrap` создал именно `deploytest` (не дефолтного
+`admin`) — прямое доказательство, что `${VAR:default}` в
+`application.yml` реально читает переменные окружения процесса, а не
+только дефолты. Дальше через curl и реальный браузер: `GET /api/news` —
+200 с данными; логин старым паролем (`change-me`) — `401`, новым (из
+env var) — токен; `X-Api-Key: change-me` — `401`, новый ключ (из env
+var) — `201`; `/admin` в браузере — вход с `deploytest`/новым паролем,
+список новостей, всё как в dev. Статика (`web/`-сборка) и Liquibase
+changelog внутри jar подтверждены (`unzip -l`) — `BOOT-INF/classes/
+static/...`, `BOOT-INF/classes/db/changelog/...`. Тестовые данные
+(новость, пользователь `deploytest`) удалены из БД после проверки.
+
+Вывод: сам jar и переопределение секретов через переменные окружения —
+рабочий, проверенный путь для systemd `EnvironmentFile`. Не проверено:
+поведение на реальном VPS (другая ОС/архитектура, JRE нужно ставить
+отдельно — раньше был Python), сам systemd-юнит (см. "Чего ещё нет").
 
 ## Тесты
 
