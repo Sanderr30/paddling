@@ -1,10 +1,25 @@
-# УСТАРЕЛО (2026-08-07): app/ перешёл с Python/FastAPI на Java/Spring Boot.
-# ExecStart ниже — из Python-эпохи, рабочим не является. Переписать, когда
-# в app/ появится Spring Boot bootJar (скорее всего:
-# ExecStart=/usr/bin/java -jar /srv/paddling/app/build/libs/app.jar).
+# Переписано (2026-08-09) под Java/Spring Boot — раньше здесь был
+# ExecStart из Python/FastAPI-эпохи (uvicorn), не рабочий с 2026-08-07,
+# когда app/ перешёл на Java. Собранный jar (./gradlew bootJar) кладётся
+# на диск фиксированным именем app.jar (см. app/build.gradle, bootJar {
+# archiveFileName }) — не зависит от версии, юнит не нужно трогать при
+# каждом релизе.
+#
+# EnvironmentFile — общий /srv/paddling/.env для всего проекта (bot/,
+# parser/, backup-скриптов и теперь app/): POSTGRES_* читает и
+# datasource в app/src/main/resources/application.yml (см. .env.example),
+# отдельного набора SPRING_DATASOURCE_* переменных нет специально, чтобы
+# не задавать одни и те же значения под разными именами в двух местах.
+#
+# ⚠️ Не проверено на реальном systemd (разработка велась на macOS, где
+# systemd недоступен вообще) — синтаксис выверен по документации и по
+# образцу соседних юнитов (paddling-bot.service/paddling-parser.service),
+# но живого прогона на Linux не было. Первый раз включать вручную
+# (`systemctl start` + `journalctl -u paddling-app -f`), не полагаться
+# слепо.
 
 [Unit]
-Description=Paddling FastAPI backend
+Description=Paddling Java/Spring Boot backend
 After=network.target postgresql.service
 
 [Service]
@@ -12,7 +27,11 @@ Type=simple
 User=paddling
 WorkingDirectory=/srv/paddling/app
 EnvironmentFile=/srv/paddling/.env
-ExecStart=/usr/local/bin/uv run --project /srv/paddling/app uvicorn app.main:app --host ${APP_HOST} --port ${APP_PORT}
+# -Xmx подобран под небольшой VPS (соразмерно масштабу проекта — один
+# admin, низкий трафик), не дефолтное автоопределение JVM (которое на
+# маленьком сервере может попытаться занять четверть всей RAM). Поднять,
+# если реально не хватает памяти под нагрузкой — не заранее.
+ExecStart=/usr/bin/java -Xms256m -Xmx512m -jar /srv/paddling/app/build/libs/app.jar
 Restart=on-failure
 RestartSec=5
 

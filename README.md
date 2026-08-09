@@ -30,10 +30,12 @@
   `localStorage` → publish/unpublish и редактирование новостей,
   управление источниками — создание/правка/активация-деактивация).
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
-  `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
-  production** — только локально, для разработки (см. ниже).
-  ⚠️ `deploy/systemd/paddling-app.service` и `deploy/nginx/paddling.conf`
-  всё ещё описывают Python/FastAPI-версию, не переписаны под Java.
+  `pg_dump` по cron, Nginx как реверс-прокси на собранный `java -jar`.
+  Docker **не используется в production** — только локально, для
+  разработки (см. ниже). `deploy/` переписан под Java (systemd-юнит,
+  Nginx, playbook "с нуля" — см. [deploy/README.md](deploy/README.md)),
+  ⚠️ но ни разу не прогонялся на реальном Linux-сервере (разработка
+  велась на macOS, где нет ни `systemd`, ни `nginx`).
 
 Подробности архитектуры — в [docs/architecture.md](docs/architecture.md).
 
@@ -45,7 +47,7 @@ paddling/
 ├── web/                # Веб-страница на React/Vite — собирается прямо в app/.../static/
 ├── bot/                # Telegram-бот (Aiogram, Python) — не начат
 ├── parser/             # Парсеры новостей (BS4 + HTTPX, Python) — полностью рабочий, ходит в app/ по HTTP
-├── deploy/              # Nginx, systemd, скрипты бэкапа/восстановления БД (ещё Python-эпохи)
+├── deploy/              # Nginx, systemd, скрипты бэкапа/восстановления/деплоя — под Java, не прогонялось на реальном VPS
 ├── docs/                # Документация
 ├── docker-compose.yml  # ТОЛЬКО для локальной разработки (Postgres), в production не участвует
 └── pyproject.toml       # Корень uv workspace — теперь только bot/ и parser/, app/ и web/ вне uv
@@ -133,4 +135,13 @@ uv run --package paddling-parser python -m parser.main
   `X-Api-Key`), проверен вживую на реальном rusraftfed.ru — находит
   новости, шлёт их через `POST /api/news`, дедуп по `url` подтверждён
   сквозным прогоном.
+- **Деплой** (`deploy/`, без учёта `bot/`): готовность частичная.
+  `./gradlew bootJar` собирает рабочий fat-jar, запуск `java -jar` (без
+  Gradle) с секретами через переменные окружения проверен вживую —
+  включая привязку только к `127.0.0.1` через `SERVER_ADDRESS`
+  (подтверждено `lsof`, не только конфигом). `deploy/systemd/`,
+  `deploy/nginx/`, `.env.example`, playbook первичной настройки VPS и
+  скрипт доставки jar (`deploy_app.sh`) — переписаны под этот стек, но
+  **не прогонялись на реальном Linux-сервере** (разработка на macOS, где
+  нет ни `systemd`, ни `nginx`) — см. `app/README.md`/`deploy/README.md`.
 - **`bot/`**: ещё не начат.
