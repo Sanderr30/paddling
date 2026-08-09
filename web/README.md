@@ -52,22 +52,23 @@ Gradle-сборке, не ради небольшого проекта тащи�
 | `src/App.jsx` | Весь роутинг: `window.location.pathname.startsWith('/admin')` → `AdminPage`, иначе `PublicNewsPage`. |
 | `src/pages/PublicNewsPage.jsx` | Публичный экран (`/`) — то, что раньше было целиком в `App.jsx`. |
 | `src/pages/AdminPage.jsx` | Админ-экран (`/admin`) — см. ниже. |
-| `src/api/newsApi.js` | `fetchPublishedNews(category)` — обёртка над `fetch('/api/news')`, кидает `Error` на не-2xx. |
+| `src/api/newsApi.js` | `fetchPublishedNews(category, {limit, offset})` — обёртка над `fetch('/api/news')`, кидает `Error` на не-2xx. `limit`/`offset` пробрасываются в query как есть (тот же контракт, что на бэке — `NewsController`, дефолт там `20`/`0`). |
 | `src/api/authApi.js` | `login(username, password)` — `POST /api/auth/login`, возвращает JWT или бросает `UnauthorizedError` с сообщением от бэкенда ("Неверный логин или пароль"). |
 | `src/api/adminApi.js` | `fetchAllNews`/`publishNews`/`unpublishNews`/`updateNews` — с заголовком `Authorization: Bearer <token>`, на защищённые эндпоинты (`/api/news/all`, `/publish`, `/unpublish`, `PUT /api/news/{id}`). Ошибки не-2xx разбираются из тела ответа (`{message}` от `GlobalExceptionHandler`), а не сводятся к голому статус-коду. |
 | `src/api/sourcesApi.js` | То же самое, но для источников: `fetchAllSources`/`createSource`/`updateSource`/`activateSource`/`deactivateSource` — все под `Authorization: Bearer <token>` (`/api/sources/*`, см. `app/README.md`). |
 | `src/api/errors.js` | `UnauthorizedError` — общий тип для `authApi.js`/`adminApi.js`/`sourcesApi.js`, чтобы вызывающий код отличал "не авторизован" (нужно (пере)войти) от прочих сетевых сбоев. |
-| `src/hooks/useNews.js` | Хук для публичной страницы: грузит новости при монтировании и при смене `category`, отдаёт `{items, loading, error}`. Защита от гонки запросов. |
+| `src/hooks/useNews.js` | Хук для публичной страницы: грузит первую страницу (`PAGE_SIZE=20`) при монтировании и при смене `category`, отдаёт `{items, loading, loadingMore, error, hasMore, loadMore}`. `loadMore()` дозапрашивает следующую страницу (`offset = items.length`, всегда кратно `PAGE_SIZE`) и добавляет к списку; `hasMore` — эвристика "последняя страница пришла полной", без отдельного count-эндпоинта. Защита от гонки запросов на первой странице. |
 | `src/hooks/useAdminNews.js` | Аналог для админки: тот же `{items, loading, error}` + `unauthorized` (из `/api/news/all`, публикованное и скрытое сразу) + `togglePublish(news)` (глотает ошибку в общий `error`) + `updateNews(id, data)` (пробрасывает ошибку вызывающей форме — там есть куда её показать рядом с конкретным полем). Обе мутации после успеха просто перезапрашивают список — данных мало, оптимистичное обновление не окупилось бы. |
 | `src/hooks/useAdminSources.js` | Тот же паттерн для источников: `{sources, loading, error, unauthorized, create, update, toggleActive}`. `create`/`update` пробрасывают ошибку (форма показывает её инлайн), `toggleActive` — глотает в общий `error` (как `togglePublish`, действие одной кнопкой, отдельной формы нет). |
 | `src/hooks/useAuth.js` | JWT в `localStorage` (`paddling-admin-token`) — не идеальная модель безопасности (виден в devtools того, кто сидит за браузером), но соразмерно масштабу: один админ, без ролей. `login`/`logout`. Токен живёт 12 часов на бэкенде — по истечении любой запрос ловит 401, хук выставляет `unauthorized`, `AdminPage` разлогинивает и показывает форму заново; отдельного таймера на фронте нет (проверено вживую — см. ниже). |
 | `src/constants/categories.js` | `CATEGORY_LABELS` — те же 5 категорий и русские подписи, что были в Jinja2-версии. Ключи — то, что реально приходит в JSON (`category.value`, строчными). |
 | `src/components/CategoryFilter.jsx` | Пилюли-фильтры, включая "Все" (`category === null`). Переиспользуется на обоих экранах без изменений. |
-| `src/components/NewsList.jsx` | Список карточек: loading/error/empty состояния. Опциональный `renderActions(news)` — функция, возвращающая кнопки (или форму, см. `EditNewsForm`) для конкретной карточки (использует только `AdminPage`). |
-| `src/components/NewsCard.jsx` | Одна карточка — картинка (если есть), заголовок-ссылка, дата+категория, обрезанный `summary`. Опциональный `actions` (React-узел) и подсветка + бейдж "скрыто", если `news.published === false`. Один компонент на оба экрана — не стали заводить отдельный `AdminNewsCard`. |
+| `src/components/NewsList.jsx` | Список карточек: loading (`Spinner`)/error/empty состояния. Опциональный `renderActions(news)` — функция, возвращающая кнопки (или форму, см. `EditNewsForm`) для конкретной карточки (использует только `AdminPage`). Пагинацией не занимается — кнопку "Загрузить ещё" рендерит `PublicNewsPage` сама, снаружи списка. |
+| `src/components/NewsCard.jsx` | Одна карточка — картинка (если есть), заголовок-ссылка, дата+категория, обрезанный `summary`. Картинка адаптивная: на мобильном на всю ширину сверху (`flex-col`), на `sm+` — миниатюра слева (`flex-row`); раньше на узких экранах пряталась целиком (`hidden sm:block`), не адаптировалась. Опциональный `actions` (React-узел) и подсветка + бейдж "скрыто", если `news.published === false`. Один компонент на оба экрана — не стали заводить отдельный `AdminNewsCard`. |
+| `src/components/Spinner.jsx` | Индикатор загрузки (SVG + `animate-spin`) — общий для `NewsList`/`AdminSourcesTab`, раньше в обоих был одинаковый голый текст "Загрузка…" без анимации. |
 | `src/components/admin/AdminNewsTab.jsx` | Вкладка "Новости" в `/admin` — вынесена из `AdminPage.jsx` при добавлении вкладок. `renderActions`: обычно Скрыть/Опубликовать + Редактировать, а если карточка сейчас редактируется (`editingId === news.id`) — вместо кнопок рендерит `EditNewsForm` прямо на месте карточки. |
 | `src/components/admin/EditNewsForm.jsx` | Форма правки `title`/`category`/`summary`/`imageUrl` — ровно то, что принимает `PUT /api/news/{id}`. `url`/`publishedAt`/`sourceId` не редактируются нигде, форма их и не показывает. |
-| `src/components/admin/AdminSourcesTab.jsx` | Вкладка "Источники" — список + кнопка "+ Добавить источник" (раскрывает `SourceForm` в режиме создания). `SourceRow` показывает `SourceForm` вместо себя, когда её редактируют; неактивный источник — жёлтая рамка/фон + пометка "неактивен". |
+| `src/components/admin/AdminSourcesTab.jsx` | Вкладка "Источники" — список + кнопка "+ Добавить источник" (раскрывает `SourceForm` в режиме создания). `SourceRow` показывает `SourceForm` вместо себя, когда её редактируют; неактивный источник — жёлтая рамка/фон + пометка "неактивен". Строка — `flex-col` на мобильном, `flex-row` на `sm+`; раньше была всегда строкой, из-за чего на узких экранах кнопки не переносились, а наезжали поверх многострочного названия источника. |
 | `src/components/admin/SourceForm.jsx` | Общая форма создания и редактирования источника. `includeSlug` — единственное отличие: при создании поле slug показывается (уходит в `POST /api/sources`), при редактировании — нет (slug не участвует в `PUT /api/sources/{id}`, он скорее идентификатор, чем изменяемая характеристика). |
 | `src/utils/format.js` | `formatDate` (`дд.мм.гггг`, `ru-RU`), `truncate`. |
 | `vite.config.js` | `@tailwindcss/vite` (Tailwind v4, без отдельного `tailwind.config.js` — не нужен в v4), прокси `/api` на `localhost:8081` в дев-режиме, `build.outDir` в `app/`. |
@@ -155,3 +156,26 @@ password, `POST /api/auth/login` → JWT в `localStorage`) → две вкла�
   из БД напрямую (`DELETE FROM sources`, через `docker exec psql`) —
   `DELETE`-эндпоинта у источников нет, так и задумано (см.
   `app/README.md`), а тестовые данные оставлять в БД не стали.
+
+**Полировка: пагинация + мобильная адаптивность (2026-08-09)** — на
+dev-сервере (hot reload) и на итоговой прод-сборке, оба раза в реальном
+браузере:
+- Пагинация: временно выставили `PAGE_SIZE=3` в `useNews.js` (в базе
+  всего 6 новостей — со штатным `20` кнопка никогда бы не появилась),
+  проверили оба пути через реальные сетевые запросы — граничный случай
+  (последняя страница пришла ровно `PAGE_SIZE`, нужен ещё один клик с
+  пустым ответом, чтобы кнопка пропала) и обычный (короче `PAGE_SIZE` —
+  пропадает сразу); смена категории сбрасывает `offset` на `0`
+  (`?category=COMPETITIONS&limit=3&offset=0`). Вернули `PAGE_SIZE=20`,
+  убедились, что кнопка не показывается при обычном объёме данных.
+- Мобильная адаптивность (`resize_window` на `375×812`, не "на глаз"):
+  нашли и исправили два реальных бага — картинка новости пропадала
+  целиком на узких экранах (`hidden sm:block`) вместо адаптации;
+  кнопки в карточке источника наезжали прямо на многострочное название
+  (`items-center` в одну строку без переноса). Оба раза причина
+  визуально проверена скриншотом, исправлена (`flex-col`/`sm:flex-row`)
+  и перепроверена. Публичная страница и обе вкладки `/admin` (включая
+  формы редактирования и создания) — без горизонтального переполнения.
+- Итоговая проверка — на прод-сборке (`npm run build` → `bootRun` на
+  8081, без прокси), не только на dev-сервере: и десктоп, и мобильный
+  вьюпорт дают тот же результат.
