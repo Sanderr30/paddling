@@ -147,6 +147,17 @@ Hibernate её больше не проверяет и не создаёт).
    integrationTest` — всё зелёное на пересозданной вручную-через-Liquibase
    БД.
 
+### `db/schema.dbml` — визуальная диаграмма схемы
+
+⚠️ Был в Python-эпохе (`app/app/infrastructure/database/schema.dbml`),
+потерялся при переходе на Java (коммит `68155f0`) и не восстанавливался
+до 2026-08-09 — реальный пробел, не намеренное решение. Пересоздан под
+текущую живую схему (`sources`/`news`/`admin_users`, `news_category`
+заглавными значениями). **Не источник правды** — им остаётся Liquibase
+changelog, `.dbml` только для чтения глазами (например, вставить в
+[dbdiagram.io](https://dbdiagram.io)) и не обновляется автоматически —
+менять руками при изменении схемы.
+
 ## Реально проверено на живом Postgres (не только `ddl-auto=validate`)
 
 `src/integrationTest/java/.../PersistenceIntegrationTest.java` (`@SpringBootTest`,

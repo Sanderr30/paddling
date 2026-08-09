@@ -1,0 +1,96 @@
+Project paddling {
+  database_type: 'PostgreSQL'
+  note: '''
+    Источник правды по схеме — Liquibase changelog
+    (app/src/main/resources/db/changelog/, formatted SQL). Этот файл —
+    просто визуализация текущего состояния для docs/architecture.md,
+    его саму по себе никто не применяет. Актуальность сверяется вручную
+    при изменении схемы (нет автогенерации из changelog).
+  '''
+}
+
+Enum news_category {
+  COMPETITIONS
+  GEAR
+  WATER_LEVELS
+  ROUTES
+  GENERAL
+
+  Note: '''
+    Значения ЗАГЛАВНЫМИ — совпадают с Java Enum.name() напрямую, без
+    конвертера (@Enumerated(STRING) + @JdbcTypeCode(NAMED_ENUM) их не
+    поддерживает вместе, см. app/README.md). В Python/Alembic-эпоху были
+    строчными, при переходе на Java changelog сразу создаёт как нужно.
+  '''
+}
+
+Table sources {
+  id uuid [primary key, note: 'surrogate key, генерируется в domain (SourceId.newId()) до записи в БД']
+  name varchar [not null]
+  slug varchar [not null, unique, note: 'см. domain.model.Slug']
+  base_url varchar [not null, unique, note: 'см. domain.model.Url']
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    slug [unique]
+    base_url [unique]
+    is_active
+  }
+
+  Note: '''
+    Источник (сайт), который обходит parser/. См. domain/entities/Source.java.
+    CRUD полный, кроме DELETE — намеренно (news.source_id ON DELETE
+    RESTRICT, реальное удаление почти всегда упёрлось бы в привязанные
+    новости); деактивация (is_active=false) — практический аналог.
+  '''
+}
+
+Table news {
+  id uuid [primary key]
+  title varchar [not null]
+  url varchar [not null, unique, note: 'ключ дедупликации, см. NewsRepository/NewsService.saveParsedNews']
+  source_id uuid [not null]
+  category news_category [not null]
+  published_at timestamptz [not null, note: 'когда опубликовано на сайте-источнике']
+  summary text [not null, default: '']
+  image_url varchar
+  fetched_at timestamptz [not null, default: `now()`, note: 'когда parser/ впервые сохранил новость']
+  updated_at timestamptz [not null, default: `now()`]
+  is_published boolean [not null, default: false, note: 'флаг модерации, см. News publish()/unpublish() через сеттеры + NewsService']
+
+  indexes {
+    (is_published, published_at) [note: 'под GET /api/news: фильтр + сортировка']
+    category
+  }
+
+  Note: '''
+    Новость, полученная от одного из sources. См. domain/entities/News.java.
+    title/category/summary/image_url редактируемы через PUT /api/news/{id}
+    (ROLE_ADMIN) — url/source_id/published_at нет, ими управляет только
+    parser/ при первом создании.
+  '''
+}
+
+Table admin_users {
+  id uuid [primary key]
+  username varchar [not null, unique]
+  password_hash varchar [not null, note: 'bcrypt, см. PasswordEncoder']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    username [unique]
+  }
+
+  Note: '''
+    Единственная роль — "админ", ни ролей, ни регистрации нет и не
+    планируется (осознанное решение, см. app/README.md "Логин и JWT").
+    Строка не сидируется миграцией — заводится динамически при первом
+    старте приложения (AdminUserBootstrap) из ADMIN_USERNAME/
+    ADMIN_PASSWORD, паролем сразу в виде bcrypt-хэша. CRUD через API нет.
+  '''
+}
+
+Ref: news.source_id > sources.id [delete: restrict]
