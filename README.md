@@ -63,6 +63,7 @@ Gradle-проект, свой билд-инструмент, в uv workspace н�
 Подробный разбор файлов и папок каждого пакета — в его собственном README:
 
 - [app/README.md](app/README.md) — Java-бэкенд, слои луковой архитектуры
+  ([CHANGELOG.md](app/CHANGELOG.md) — хронология с датами и находками)
 - [web/README.md](web/README.md) — веб-страница (React/Vite)
 - [bot/README.md](bot/README.md) — Telegram-бот
 - [parser/README.md](parser/README.md) — парсеры новостей
