@@ -5,9 +5,11 @@
 ## Стек технологий
 
 - **Бэкенд**: **Java 21 / Spring Boot (Gradle)**, луковая архитектура (см.
-  ниже), схема БД — Liquibase, write-эндпоинты — за `X-Api-Key`. До
-  2026-08-07 бэкенд был на Python/FastAPI — решили перейти на Java,
-  история осталась в git (`git log app/`).
+  ниже), схема БД — Liquibase, write-эндпоинты защищены Spring Security —
+  `X-Api-Key` только для `parser/` (роль `ROLE_SERVICE`, только `POST
+  /api/news`), JWT-логин для `/admin` (роль `ROLE_ADMIN`, всё остальное
+  под ключом). До 2026-08-07 бэкенд был на Python/FastAPI — решили
+  перейти на Java, история осталась в git (`git log app/`).
 - **Telegram-бот**: Python (Aiogram 3.x) — пока не начат; будет ходить в
   бэкенд по HTTP API (общего Python-ядра с бэкендом больше нет, т.к.
   бэкенд не на Python).
@@ -24,8 +26,9 @@
   Java-версии — теперь нормальный React-проект со сборкой. Собирается в
   `app/src/main/resources/static/`, откуда Spring Boot отдаёт его сам
   (без Thymeleaf/отдельного контроллера) — один процесс, один деплой.
-  Два экрана: `/` (публичный список) и `/admin` (модерация — publish/
-  unpublish за `X-Api-Key`, введённым один раз и сохранённым в браузере).
+  Два экрана: `/` (публичный список) и `/admin` (логин по паролю → JWT в
+  `localStorage` → publish/unpublish и редактирование новостей,
+  управление источниками — создание/правка/активация-деактивация).
 - **Инфраструктура**: VPS (Ubuntu), автоматические бэкапы БД через
   `pg_dump` по cron, Nginx как реверс-прокси. Docker **не используется в
   production** — только локально, для разработки (см. ниже).
@@ -99,23 +102,30 @@ uv run --package paddling-parser python -m parser.main
 - **Java-бэкенд** (`app/`): полностью рабочий. `domain/` + `application/`
   + `infrastructure/persistence/` (Spring Data JPA) + `presentation/`
   (Spring REST) + `infrastructure/security/` написаны и протестированы
-  (60 юнит-тестов + 1 интеграционный на реальном Postgres). Схему БД
+  (72 юнит-теста + 1 интеграционный на реальном Postgres). Схему БД
   ведёт сам, через Liquibase — не зависит от следов старой
   Python/Alembic-эпохи. Тело запроса валидируется Bean Validation
-  (`@Valid`) прямо на границе HTTP — раньше `spring-boot-starter-validation`
-  был подключён, но не использовался нигде; `POST /api/news` дополнительно
+  (`@Valid`) прямо на границе HTTP; `POST /api/news` дополнительно
   проверяет, что `sourceId` ссылается на реально существующий источник
-  (иначе 404, а не сырой 500 от FK-констрейнта). Публичный HTTP API:
-  `GET /api/news`, `GET /api/sources` — без ограничений;
-  `GET /api/news/all|/api/sources/all`, `POST /api/news|/api/sources`,
-  `PUT /api/sources/{id}`, `POST /api/news/{id}/publish|/unpublish`,
-  `POST /api/sources/{id}/activate|/deactivate` — требуют заголовок
-  `X-Api-Key`. Полный CRUD для источников — не только сид-миграцией.
+  (иначе 404, а не сырой 500 от FK-констрейнта). Два независимых
+  механизма авторизации в одном security filter chain (см.
+  `app/README.md`, "Логин и JWT"): `X-Api-Key` → `ROLE_SERVICE`, только
+  `POST /api/news` (для `parser/`); JWT (`Authorization: Bearer`) →
+  `ROLE_ADMIN`, всё остальное закрытое — `GET /api/news/all|
+  /api/sources/all`, `POST /api/sources`, `PUT /api/news/{id}|
+  /api/sources/{id}`, `POST /api/news/{id}/publish|/unpublish`,
+  `POST /api/sources/{id}/activate|/deactivate`. `GET /api/news`,
+  `GET /api/sources` — без ограничений. Полный CRUD для источников — не
+  только сид-миграцией (`DELETE` намеренно нет — только деактивация).
 - **`web/`**: полностью рабочий React/Vite-фронтенд — публичный список
-  новостей (`/`) + админ-панель (`/admin`, publish/unpublish за ключом).
-  Собирается в `app/.../static/`, откуда Spring Boot отдаёт его как есть.
-  Проверен вживую и в dev-режиме (прокси на живой API), и на
-  прод-сборке, включая полный цикл модерации в браузере.
+  новостей (`/`) + админ-панель (`/admin`, логин/пароль → JWT). Две
+  вкладки: "Новости" (publish/unpublish + редактирование заголовка/
+  категории/описания/картинки прямо в карточке) и "Источники" (создание,
+  редактирование, активация/деактивация). Собирается в `app/.../static/`,
+  откуда Spring Boot отдаёт его как есть. Проверен вживую, не только
+  curl'ом: dev-режим (прокси на живой API) и прод-сборка, полный цикл
+  модерации + редактирования + управления источниками в браузере,
+  включая обработку протухшего JWT (401 → авто-разлогин с сообщением).
 - **Python-бэкенд** (был в `app/` до 2026-08-07): полностью рабочая версия
   (use cases, БД, API, web-страница) осталась в истории git, см.
   `git log --oneline` и коммит "Полностью рабочий Python-бэкенд...".

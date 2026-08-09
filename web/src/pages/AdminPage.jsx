@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Header } from '../components/Header.jsx'
 import { Footer } from '../components/Footer.jsx'
-import { CategoryFilter } from '../components/CategoryFilter.jsx'
-import { NewsList } from '../components/NewsList.jsx'
+import { AdminNewsTab } from '../components/admin/AdminNewsTab.jsx'
+import { AdminSourcesTab } from '../components/admin/AdminSourcesTab.jsx'
 import { useAuth } from '../hooks/useAuth.js'
-import { useAdminNews } from '../hooks/useAdminNews.js'
 
 function LoginForm({ onLogin }) {
   const [username, setUsername] = useState('')
@@ -62,20 +61,46 @@ function LoginForm({ onLogin }) {
   )
 }
 
+function TabButton({ active, onClick, children }) {
+  return (
+    <button
+      onClick={onClick}
+      className={
+        'px-3 py-1 rounded-full text-sm transition-colors ' +
+        (active ? 'bg-blue-700 text-white' : 'bg-white border border-slate-200 hover:bg-slate-100')
+      }
+    >
+      {children}
+    </button>
+  )
+}
+
 export default function AdminPage() {
   const { token, login, logout } = useAuth()
-  const [category, setCategory] = useState(null)
-  const { items, loading, error, unauthorized, togglePublish } = useAdminNews(token, category)
+  const [tab, setTab] = useState('news')
+  const [sessionExpired, setSessionExpired] = useState(false)
 
-  if (!token || unauthorized) {
+  // AdminNewsTab/AdminSourcesTab сообщают об истёкшем токене эффектом на
+  // unauthorized (см. их код) — здесь превращаем это в реальный выход:
+  // logout() чистит localStorage, !token ниже сам покажет форму логина
+  // заново, sessionExpired — только чтобы показать пояснение над формой.
+  const handleUnauthorized = useCallback(() => {
+    logout()
+    setSessionExpired(true)
+  }, [logout])
+
+  async function handleLogin(username, password) {
+    await login(username, password)
+    setSessionExpired(false)
+  }
+
+  if (!token) {
     return (
       <div className="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
         <Header />
         <main className="max-w-3xl mx-auto px-4 py-6 flex-1 w-full">
-          {unauthorized && token && (
-            <p className="text-amber-700 text-center mb-4">Сессия истекла, войдите снова.</p>
-          )}
-          <LoginForm onLogin={login} />
+          {sessionExpired && <p className="text-amber-700 text-center mb-4">Сессия истекла, войдите снова.</p>}
+          <LoginForm onLogin={handleLogin} />
         </main>
         <Footer />
       </div>
@@ -94,25 +119,19 @@ export default function AdminPage() {
             Выйти
           </button>
         </div>
-        <CategoryFilter selected={category} onSelect={setCategory} />
-        <NewsList
-          items={items}
-          loading={loading}
-          error={error}
-          renderActions={(news) => (
-            <button
-              onClick={() => togglePublish(news)}
-              className={
-                'text-sm px-3 py-1 rounded ' +
-                (news.published
-                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  : 'bg-blue-700 hover:bg-blue-800 text-white')
-              }
-            >
-              {news.published ? 'Скрыть' : 'Опубликовать'}
-            </button>
-          )}
-        />
+        <div className="flex gap-2 mb-6">
+          <TabButton active={tab === 'news'} onClick={() => setTab('news')}>
+            Новости
+          </TabButton>
+          <TabButton active={tab === 'sources'} onClick={() => setTab('sources')}>
+            Источники
+          </TabButton>
+        </div>
+        {tab === 'news' ? (
+          <AdminNewsTab token={token} onUnauthorized={handleUnauthorized} />
+        ) : (
+          <AdminSourcesTab token={token} onUnauthorized={handleUnauthorized} />
+        )}
       </main>
       <Footer />
     </div>

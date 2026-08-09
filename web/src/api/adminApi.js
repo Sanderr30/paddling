@@ -16,7 +16,11 @@ async function request(url, { method = 'GET', token, body } = {}) {
     throw new UnauthorizedError('Сессия истекла или недействительна')
   }
   if (!response.ok) {
-    throw new Error(`Бэкенд ответил ${response.status}`)
+    // Тело ошибки — {message, time} от GlobalExceptionHandler (см.
+    // app/README.md) — показываем реальное сообщение (например, при
+    // невалидной правке через updateNews), а не голый код статуса.
+    const errorBody = await response.json().catch(() => null)
+    throw new Error(errorBody?.message ?? `Бэкенд ответил ${response.status}`)
   }
   return response.json()
 }
@@ -35,4 +39,8 @@ export function publishNews(id, token) {
 
 export function unpublishNews(id, token) {
   return request(`${BASE_URL}/${id}/unpublish`, { method: 'POST', token })
+}
+
+export function updateNews(id, { title, category, summary, imageUrl }, token) {
+  return request(`${BASE_URL}/${id}`, { method: 'PUT', token, body: { title, category, summary, imageUrl } })
 }
