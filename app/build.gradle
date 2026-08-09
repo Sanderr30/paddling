@@ -84,6 +84,15 @@ configurations {
 // тогда же разобраться с версией (часть транзитивных jar'ов от
 // testcontainers-bom не была в офлайн-кэше на момент написания).
 
+// Фиксированное имя — без версии в имени файла, чтобы systemd-юнит на
+// проде (deploy/systemd/paddling-app.service) не приходилось трогать
+// при каждом релизе (версия у нас всё ещё 1.0-SNAPSHOT и не меняется
+// по смыслу semver, но привязываться к ней в ExecStart всё равно плохая
+// идея).
+bootJar {
+    archiveFileName = 'app.jar'
+}
+
 tasks.register('integrationTest', Test) {
     description = 'Runs integration tests against a real Postgres (Testcontainers).'
     group = 'verification'

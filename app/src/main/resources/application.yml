@@ -2,9 +2,13 @@ spring:
   application:
     name: paddling-app
   datasource:
-    url: jdbc:postgresql://localhost:5432/paddling
-    username: paddling
-    password: change-me
+    # POSTGRES_* — те же переменные, что уже читают docker-compose.yml и
+    # deploy/scripts/backup_db.sh (см. .env.example) — не заводим
+    # отдельный набор SPRING_DATASOURCE_* только ради app/, чтобы на
+    # проде не задавать одни и те же значения под двумя разными именами.
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:paddling}
+    username: ${POSTGRES_USER:paddling}
+    password: ${POSTGRES_PASSWORD:change-me}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -18,6 +22,14 @@ spring:
 
 server:
   port: 8081
+  # Дефолт Tomcat без явного address — слушать 0.0.0.0, то есть все
+  # интерфейсы. На VPS за Nginx-реверс-прокси (deploy/nginx/paddling.conf,
+  # проксирует на 127.0.0.1:8081) это значит, что 8081 всё равно доступен
+  # СНАРУЖИ напрямую, в обход Nginx и HTTPS — если только не закрыт
+  # файрволом. SERVER_ADDRESS=127.0.0.1 в проде (.env) — эту дыру
+  # закрывает на уровне самого приложения, а не только firewall (defense
+  # in depth). Локально дефолт 0.0.0.0 оставлен как есть — не мешает.
+  address: ${SERVER_ADDRESS:0.0.0.0}
 
 # api-key — только для parser/ (POST /api/news, машина). Publish/unpublish
 # и CRUD источников теперь за логином (admin-username/admin-password —

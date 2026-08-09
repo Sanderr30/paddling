@@ -564,10 +564,13 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
   забытое — колонки `role` в `admin_users` нет вообще, `JwtAuthFilter`
   жёстко присваивает `ROLE_ADMIN` любому валидному токену.
 - `bot/` (Python) не начат.
-- `deploy/systemd/paddling-app.service` и `deploy/nginx/paddling.conf`
-  всё ещё описывают Python/FastAPI-версию — не переписаны под
-  `java -jar`/Spring Boot (сам jar уже собран и проверен, см. ниже —
-  осталось переписать сами конфиги и один раз прогнать на реальном VPS).
+- `deploy/` переписан под `java -jar`/Spring Boot (systemd-юнит, Nginx,
+  `.env.example`, playbook "с нуля" — см. [../deploy/README.md](../deploy/README.md)),
+  но **ни разу не прогнан на реальном Linux-сервере** — разработка шла
+  на macOS, где нет ни `systemd`, ни `nginx`. Всё, что можно было
+  проверить локально (сборка и запуск jar, чтение секретов из
+  переменных окружения, привязка к сетевому интерфейсу), проверено
+  вживую — см. ниже. Синтаксис самих юнитов/конфигов — нет.
 
 ## Сборка исполняемого jar (`./gradlew bootJar`)
 
@@ -584,8 +587,12 @@ URL-правила `SecurityConfig` (что публично/что нет) пр
 ru.egorov.paddling.PaddlingApplication`).
 
 ```bash
-./gradlew bootJar --offline   # → build/libs/paddling-app-java-1.0-SNAPSHOT.jar (~66 МБ)
+./gradlew bootJar --offline   # → build/libs/app.jar (~66 МБ)
 ```
+
+Имя файла зафиксировано (`bootJar { archiveFileName = 'app.jar' }` в
+`build.gradle`) — без версии в имени, чтобы `ExecStart` в systemd-юните
+не приходилось трогать на каждый релиз.
 
 **Проверено вживую (2026-08-09), не только что jar собрался:**
 Postgres поднят (`docker compose`), затем **напрямую**, без Gradle:
@@ -595,7 +602,7 @@ API_KEY=prod-test-api-key-12345 \
 ADMIN_USERNAME=deploytest \
 ADMIN_PASSWORD=deploytest-password-987 \
 JWT_SECRET=prod-test-jwt-secret-must-be-at-least-32-bytes-long-xyz \
-java -jar build/libs/paddling-app-java-1.0-SNAPSHOT.jar
+java -jar build/libs/app.jar
 ```
 
 Старт за 3.1 сек, Liquibase отработал (0 новых changesets — схема уже
@@ -615,6 +622,44 @@ static/...`, `BOOT-INF/classes/db/changelog/...`. Тестовые данные
 рабочий, проверенный путь для systemd `EnvironmentFile`. Не проверено:
 поведение на реальном VPS (другая ОС/архитектура, JRE нужно ставить
 отдельно — раньше был Python), сам systemd-юнит (см. "Чего ещё нет").
+
+**Продолжение того же дня — датасорс и сетевой интерфейс.** Пользователь
+попросил довести деплой-инфраструктуру до конца ("давай всё сделаем по
+порядку"). По ходу — ещё две живые проверки:
+
+- `spring.datasource.*` был захардкожен (`localhost:5432/paddling`,
+  `paddling`/`change-me`), без `${VAR:default}` в отличие от
+  `app.security.*`. Переведён на `POSTGRES_HOST/PORT/DB/USER/PASSWORD` —
+  те же переменные, что уже читают `docker-compose.yml` и
+  `deploy/scripts/backup_db.sh` (не заводили отдельный
+  `SPRING_DATASOURCE_*`, чтобы не задавать одно и то же под двумя
+  именами в проде). Проверено вживую двумя противоположными случаями:
+  запуск с намеренно неверным `POSTGRES_PORT` — `Connection refused`,
+  приложение падает (доказывает, что переменная реально читается, не
+  игнорируется); запуск с дефолтами — старт как обычно, `GET /api/news`
+  отвечает.
+- **Реальная находка**: без явного `server.address` Tomcat слушает
+  `0.0.0.0` — то есть все интерфейсы. На VPS за Nginx-реверс-прокси
+  (проксирует на `127.0.0.1:8081`) это означало бы, что `8081` всё
+  равно доступен снаружи напрямую, в обход и Nginx, и HTTPS,
+  если не закрыт отдельно firewall'ом. Добавлен
+  `server.address: ${SERVER_ADDRESS:0.0.0.0}` — на проде `.env`
+  выставляет `SERVER_ADDRESS=127.0.0.1`. Проверено вживую не только
+  теоретически: `lsof -i :8081` при запуске с `SERVER_ADDRESS=127.0.0.1`
+  показал `TCP 127.0.0.1:8081 (LISTEN)`, не `*:8081` — реальное
+  подтверждение привязки только к loopback-интерфейсу, а не просто
+  "конфиг выглядит правильно".
+
+Дальше — `deploy/` целиком переписан под этот стек (см.
+[../deploy/README.md](../deploy/README.md) за подробностями и playbook
+"с нуля"): `paddling-app.service` (`java -jar`, `EnvironmentFile` на
+общий `.env`), `nginx/paddling.conf` (реверс-прокси на `8081` без
+`/static/` — статика внутри jar), `.env.example` (добавлены
+Java-секреты), `deploy/scripts/deploy_app.sh` (сборка локально + заливка
+на сервер — на VPS не нужен Gradle/JDK, только JRE для запуска готового
+jar). Всё это **не проверялось на реальном Linux** (см. предупреждение
+в начале `deploy/README.md`) — синтаксически выверено по документации
+и по образцу соседних юнитов, но не прогонялось.
 
 ## Тесты
 
