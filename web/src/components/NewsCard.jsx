@@ -19,8 +19,15 @@ export function NewsCard({ news, actions }) {
         // sm+ — миниатюра слева от текста (flex-row). Раньше на узких
         // экранах картинка не адаптировалась, а пряталась целиком
         // (hidden sm:block) — так контент терялся, а не подстраивался.
+        //
+        // Через /api/images/proxy, не напрямую news.imageUrl — источники
+        // (rusraftfed.ru и т.п.) не обязаны поддерживать HTTPS, а сайт сам
+        // теперь на HTTPS: браузер блокирует/апгрейдит http-картинки на
+        // https-странице (mixed content), апгрейд на источник без HTTPS
+        // проваливается. Бэкенд сам сходит за картинкой и отдаёт её через
+        // наш HTTPS (см. ImageProxyService, проверяет хост по источникам).
         <img
-          src={news.imageUrl}
+          src={`/api/images/proxy?url=${encodeURIComponent(news.imageUrl)}`}
           alt=""
           className="w-full h-40 sm:w-28 sm:h-20 object-cover rounded flex-shrink-0"
         />
