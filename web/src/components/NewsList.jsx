@@ -1,11 +1,12 @@
 import { NewsCard } from './NewsCard.jsx'
+import { Spinner } from './Spinner.jsx'
 
 // renderActions(news) — опциональная функция, возвращающая React-узел с
 // кнопками для конкретной новости (используется AdminPage). На публичной
 // странице не передаётся — NewsCard рендерится без блока действий.
 export function NewsList({ items, loading, error, renderActions }) {
   if (loading) {
-    return <p className="text-slate-500 text-center py-12">Загрузка…</p>
+    return <Spinner />
   }
 
   if (error) {

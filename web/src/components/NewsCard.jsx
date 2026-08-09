@@ -10,15 +10,19 @@ export function NewsCard({ news, actions }) {
   return (
     <article
       className={
-        'bg-white rounded-lg shadow-sm border p-4 flex gap-4 ' +
+        'bg-white rounded-lg shadow-sm border p-4 flex flex-col sm:flex-row gap-4 ' +
         (isHidden ? 'border-amber-300 bg-amber-50' : 'border-slate-100')
       }
     >
       {news.imageUrl && (
+        // На мобильном — на всю ширину сверху карточки (flex-col), на
+        // sm+ — миниатюра слева от текста (flex-row). Раньше на узких
+        // экранах картинка не адаптировалась, а пряталась целиком
+        // (hidden sm:block) — так контент терялся, а не подстраивался.
         <img
           src={news.imageUrl}
           alt=""
-          className="w-28 h-20 object-cover rounded flex-shrink-0 hidden sm:block"
+          className="w-full h-40 sm:w-28 sm:h-20 object-cover rounded flex-shrink-0"
         />
       )}
       <div className="min-w-0 flex-1">

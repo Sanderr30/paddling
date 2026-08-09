@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { SourceForm } from './SourceForm.jsx'
+import { Spinner } from '../Spinner.jsx'
 import { useAdminSources } from '../../hooks/useAdminSources.js'
 
 function SourceRow({ source, editing, onEdit, onCancelEdit, onSubmitEdit, onToggleActive }) {
@@ -10,7 +11,11 @@ function SourceRow({ source, editing, onEdit, onCancelEdit, onSubmitEdit, onTogg
   return (
     <div
       className={
-        'border rounded-lg p-4 flex items-center justify-between gap-4 ' +
+        // На мобильном — текст и кнопки в столбец (flex-col), иначе на
+        // узких экранах кнопки не переносились, а наезжали поверх
+        // текста (items-center по вертикали центрировал их посреди
+        // трёхстрочного заголовка). На sm+ — прежняя строка.
+        'border rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 ' +
         (source.active ? 'border-slate-100 bg-white' : 'border-amber-300 bg-amber-50')
       }
     >
@@ -59,7 +64,7 @@ export function AdminSourcesTab({ token, onUnauthorized }) {
   }, [unauthorized, onUnauthorized])
 
   if (loading) {
-    return <p className="text-slate-500 text-center py-12">Загрузка…</p>
+    return <Spinner />
   }
   if (error) {
     return <p className="text-red-600 text-center py-12">{error}</p>
