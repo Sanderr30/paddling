@@ -14,10 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanderr30/paddling/backend/internal/auth"
-	"github.com/Sanderr30/paddling/backend/internal/images"
-	"github.com/Sanderr30/paddling/backend/internal/news"
-	"github.com/Sanderr30/paddling/backend/internal/sources"
+	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,7 +58,8 @@ func Run(ctx context.Context) error {
 		return errors.New("invalid PostgreSQL connection configuration")
 	}
 	defer db.Close()
-	access, err := auth.New(db, os.Getenv("API_KEY"), os.Getenv("JWT_SECRET"))
+	queries := sqlc.New(db)
+	access, err := newAuth(queries, os.Getenv("API_KEY"), os.Getenv("JWT_SECRET"))
 	if err != nil {
 		return err
 	}
@@ -85,7 +83,7 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	srv := &http.Server{Handler: newHandler(db, access, static), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Handler: newHandler(queries, access, static), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Printf("Paddling listening on %s", ln.Addr())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
@@ -101,21 +99,6 @@ func Run(ctx context.Context) error {
 		}
 		return nil
 	}
-}
-
-func newHandler(db *pgxpool.Pool, access *auth.Auth, static *os.Root) http.Handler {
-	api := http.NewServeMux()
-	api.HandleFunc("POST /api/auth/login", access.Login)
-	news.Register(api, db, access.Admin, access.Service)
-	sources.Register(api, db, access.Admin)
-	images.Register(api, db)
-	root := http.NewServeMux()
-	root.Handle("/api/", api)
-	root.Handle("/api", api)
-	frontend := http.NewServeMux()
-	frontend.HandleFunc("GET /", serveStatic(static))
-	root.Handle("/", frontend)
-	return root
 }
 
 func serveStatic(root *os.Root) http.HandlerFunc {
