@@ -1,5 +1,54 @@
 # deploy — инфраструктура VPS
 
+## Go-сервис на существующем VPS
+
+Для перехода с действующего Java-сервиса используются его база PostgreSQL и общий файл переменных `/srv/paddling/.env`. Схему ведёт Liquibase по `app/src/main/resources/db/changelog/db.changelog-master.yaml`. Перед переключением примени актуальные миграции штатным запуском Java из того же релиза или отдельным Liquibase. Существующую схему и данные сохраняй. Для локального запуска на чистой базе из корня репозитория достаточно `docker compose --profile go up --build -d`.
+
+1. На Linux с архитектурой целевого VPS собери бинарник и React из корня полной рабочей копии. Нужны Go версии из `backend/go.mod` и Node.js с npm, если пересобираешь фронтенд. Команды установки ниже выполняются на VPS.
+
+   ```bash
+   (cd backend && CGO_ENABLED=0 go build -trimpath -o paddling ./cmd/paddling)
+   (cd web && npm ci && npm run build)
+   sudo install -d -m 0755 /srv/paddling/go/static
+   sudo install -m 0755 backend/paddling /srv/paddling/go/paddling
+   sudo cp -R app/src/main/resources/static/. /srv/paddling/go/static/
+   sudo install -m 0644 deploy/systemd/paddling-go.service /etc/systemd/system/paddling-go.service
+   sudo systemctl daemon-reload
+   ```
+
+2. Проверь настройки в `/srv/paddling/.env`. Для продолжения существующих сеансов редактора и работы парсера оставь прежние `JWT_SECRET` (минимум 32 байта) и `API_KEY`. Оба обязательны. `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` должны указывать на действующую базу. `ADMIN_USERNAME` задаёт пользователя, `ADMIN_PASSWORD` нужен при его первом создании. Запуск сохраняет пароль существующего пользователя. Unit задаёт `STATIC_DIR=/srv/paddling/go/static`, `SERVER_ADDRESS=127.0.0.1`, `SERVER_PORT=8081`; значения из файла окружения имеют приоритет.
+
+3. Проверь, что пользователь `paddling` может читать ассеты. Останови старый unit, затем запусти новый на том же порту. Существующий Nginx продолжает обращаться к `127.0.0.1:8081`.
+
+   ```bash
+   sudo -u paddling test -r /srv/paddling/go/static/index.html
+   sudo systemctl stop paddling-app.service
+   sudo systemctl start paddling-go.service
+   sudo systemctl is-active paddling-go.service
+   curl -fsS http://127.0.0.1:8081/api/news
+   curl -fsS http://127.0.0.1:8081/api/sources
+   curl -fsS -o /dev/null http://127.0.0.1:8081/admin
+   ```
+
+   После проверки ленты и входа редактора переключи автозапуск:
+
+   ```bash
+   sudo systemctl disable paddling-app.service
+   sudo systemctl enable paddling-go.service
+   ```
+
+4. Для возврата к Java используй сохранённый `app.jar` и прежний unit. Останови Go перед запуском Java:
+
+   ```bash
+   sudo systemctl disable --now paddling-go.service
+   sudo systemctl enable --now paddling-app.service
+   curl -fsS http://127.0.0.1:8081/api/news
+   ```
+
+Журнал Go-сервиса доступен через `journalctl -u paddling-go.service`.
+
+## Предыдущее развёртывание Java на VPS
+
 Конфиги для деплоя на Ubuntu-VPS. Ничего отсюда не запускается локально —
 это то, что копируется/линкуется на сервере.
 
