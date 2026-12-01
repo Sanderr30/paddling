@@ -3,7 +3,6 @@ package news
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
@@ -44,8 +43,8 @@ func (r *Repository) List(ctx context.Context, q entity.NewsListQuery) ([]entity
 
 func (r *Repository) Ingest(ctx context.Context, in entity.NewsIngest) (entity.News, error) {
 	inserted, err := r.queries.InsertNews(ctx, sqlc.InsertNewsParams{
-		ID: uuid.New(), Title: in.Title, Url: in.URL, SourceID: *in.SourceID,
-		Category: sqlc.NewsCategory(in.Category), PublishedAt: *in.PublishedAt,
+		ID: uuid.New(), Title: in.Title, Url: in.URL, SourceID: in.SourceID,
+		Category: sqlc.NewsCategory(in.Category), PublishedAt: in.PublishedAt,
 		Summary: in.Summary, ImageUrl: in.ImageURL,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -55,7 +54,7 @@ func (r *Repository) Ingest(ctx context.Context, in entity.NewsIngest) (entity.N
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-		return entity.News{}, entity.NewsNotFound(fmt.Sprintf("Источник %s не найден", in.SourceID))
+		return entity.News{}, entity.NewsNotFound{ID: in.SourceID, Cause: entity.ErrSourceNotFound}
 	}
 	return fromRow(sqlc.ListNewsRow(inserted)), err
 }
@@ -72,7 +71,7 @@ func (r *Repository) SetPublished(ctx context.Context, id uuid.UUID, published b
 
 func existing(row sqlc.ListNewsRow, id uuid.UUID, err error) (entity.News, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return entity.News{}, entity.NewsNotFound(fmt.Sprintf("Новость %s не найдена", id))
+		return entity.News{}, entity.NewsNotFound{ID: id, Cause: entity.ErrNewsNotFound}
 	}
 	return fromRow(row), err
 }

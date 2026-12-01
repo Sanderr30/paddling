@@ -63,7 +63,7 @@ func TestPostgresNews(t *testing.T) {
 	}
 	store := New(sqlc.New(pool))
 	publishedAt := time.Date(2026, 1, 25, 11, 45, 0, 500000000, time.FixedZone("MSK", 3*3600))
-	v := entity.NewsIngest{NewsEdit: entity.NewsEdit{Title: "First", Category: "WATER_LEVELS"}, URL: "https://test.example/news", PublishedAt: &publishedAt, SourceID: &source}
+	v := entity.NewsIngest{NewsEdit: entity.NewsEdit{Title: "First", Category: "WATER_LEVELS"}, URL: "https://test.example/news", PublishedAt: publishedAt, SourceID: source}
 	type result struct {
 		record entity.News
 		err    error
@@ -120,7 +120,7 @@ func TestPostgresNews(t *testing.T) {
 		t.Fatalf("timestamp changed on repeat moderation: %v -> %v", moderatedStamp, after)
 	}
 	unknown := uuid.New()
-	v.SourceID = &unknown
+	v.SourceID = unknown
 	v.Title = "Duplicate from unknown source"
 	again, err := store.Ingest(ctx, v)
 	if err != nil || again.ID != saved.ID || again.Title != "First" || again.Published {
@@ -132,7 +132,7 @@ func TestPostgresNews(t *testing.T) {
 	v.URL = "https://test.example/another"
 	_, err = store.Ingest(ctx, v)
 	var missing entity.NewsNotFound
-	if !errors.As(err, &missing) {
+	if !errors.As(err, &missing) || missing.ID != unknown || !errors.Is(err, entity.ErrSourceNotFound) {
 		t.Fatalf("unknown source: %v", err)
 	}
 	revision := entity.NewsEdit{Title: "Edited", Category: "GEAR", Summary: "description"}
@@ -158,15 +158,15 @@ func TestPostgresNews(t *testing.T) {
 	if err != nil || len(all) != 1 || all[0].ID != saved.ID {
 		t.Fatalf("admin hidden feed: %v %v", all, err)
 	}
-	if _, err := store.Update(ctx, unknown, revision); !errors.As(err, &missing) {
+	if _, err := store.Update(ctx, unknown, revision); !errors.As(err, &missing) || missing.ID != unknown || !errors.Is(err, entity.ErrNewsNotFound) {
 		t.Fatalf("edit missing news: %v", err)
 	}
-	if _, err := store.SetPublished(ctx, unknown, true); !errors.As(err, &missing) {
+	if _, err := store.SetPublished(ctx, unknown, true); !errors.As(err, &missing) || missing.ID != unknown || !errors.Is(err, entity.ErrNewsNotFound) {
 		t.Fatalf("publish missing news: %v", err)
 	}
 
 	later := publishedAt.Add(time.Hour)
-	v.SourceID, v.PublishedAt = &source, &later
+	v.SourceID, v.PublishedAt = source, later
 	latest, err := store.Ingest(ctx, v)
 	if err != nil {
 		t.Fatal(err)

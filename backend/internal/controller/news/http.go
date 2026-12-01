@@ -3,6 +3,7 @@ package news
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -11,12 +12,14 @@ import (
 
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
+	newsusecase "github.com/Sanderr30/paddling/backend/internal/usecase/news"
+	"github.com/Sanderr30/paddling/backend/internal/validation"
 	"github.com/google/uuid"
 )
 
 type newsService interface {
 	List(context.Context, entity.NewsListQuery) ([]entity.News, error)
-	Ingest(context.Context, entity.NewsIngest) (entity.News, error)
+	Ingest(context.Context, newsusecase.IngestInput) (entity.News, error)
 	Update(context.Context, uuid.UUID, entity.NewsEdit) (entity.News, error)
 	SetPublished(context.Context, uuid.UUID, bool) (entity.News, error)
 }
@@ -72,12 +75,12 @@ func (h handler) list(all bool) http.HandlerFunc {
 		q := r.URL.Query()
 		limit, err := queryInt(q.Get("limit"), 20)
 		if err != nil {
-			writeError(w, entity.NewsInvalidLimit)
+			writeError(w, validation.Problems{{Field: "limit", Rule: validation.InvalidLimit}})
 			return
 		}
 		offset, err := queryInt(q.Get("offset"), 0)
 		if err != nil {
-			writeError(w, entity.NewsInvalidOffset)
+			writeError(w, validation.Problems{{Field: "offset", Rule: validation.InvalidOffset}})
 			return
 		}
 		rows, err := h.news.List(r.Context(), entity.NewsListQuery{All: all, Category: q.Get("category"), Limit: limit, Offset: offset})
@@ -106,7 +109,7 @@ func (h handler) ingest(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &v) {
 		return
 	}
-	saved, err := h.news.Ingest(r.Context(), entity.NewsIngest{NewsEdit: v.edit(), URL: v.URL, PublishedAt: v.PublishedAt, SourceID: v.SourceID})
+	saved, err := h.news.Ingest(r.Context(), newsusecase.IngestInput{NewsEdit: v.edit(), URL: v.URL, PublishedAt: v.PublishedAt, SourceID: v.SourceID})
 	writeItem(w, http.StatusCreated, saved, err)
 }
 
@@ -151,14 +154,18 @@ func writeItem(w http.ResponseWriter, status int, v entity.News, err error) {
 }
 
 func writeError(w http.ResponseWriter, err error) {
-	var invalid entity.NewsValidationError
+	var invalid validation.Problems
 	if errors.As(err, &invalid) {
-		httpapi.Error(w, http.StatusBadRequest, invalid.Error())
+		httpapi.Error(w, http.StatusBadRequest, httpapi.ValidationMessage(invalid))
 		return
 	}
 	var missing entity.NewsNotFound
 	if errors.As(err, &missing) {
-		httpapi.Error(w, http.StatusNotFound, missing.Error())
+		message := fmt.Sprintf("Новость %s не найдена", missing.ID)
+		if errors.Is(missing, entity.ErrSourceNotFound) {
+			message = fmt.Sprintf("Источник %s не найден", missing.ID)
+		}
+		httpapi.Error(w, http.StatusNotFound, message)
 		return
 	}
 	slog.Error("news storage failed", "error", err)

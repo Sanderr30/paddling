@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,8 +29,8 @@ type NewsEdit struct {
 type NewsIngest struct {
 	NewsEdit
 	URL         string
-	PublishedAt *time.Time
-	SourceID    *uuid.UUID
+	PublishedAt time.Time
+	SourceID    uuid.UUID
 }
 
 type NewsListQuery struct {
@@ -39,15 +40,13 @@ type NewsListQuery struct {
 	Offset   int32
 }
 
-type NewsValidationError string
+var ErrNewsNotFound = errors.New("news not found")
 
-func (e NewsValidationError) Error() string { return string(e) }
+// NewsNotFound identifies the missing source or article involved in an operation.
+type NewsNotFound struct {
+	ID    uuid.UUID
+	Cause error
+}
 
-const (
-	NewsInvalidLimit  NewsValidationError = "limit должен быть положительным целым числом"
-	NewsInvalidOffset NewsValidationError = "Некорректное смещение страницы"
-)
-
-type NewsNotFound string
-
-func (e NewsNotFound) Error() string { return string(e) }
+func (e NewsNotFound) Error() string { return e.Cause.Error() + ": " + e.ID.String() }
+func (e NewsNotFound) Unwrap() error { return e.Cause }

@@ -115,27 +115,43 @@ func TestValidationAndGuards(t *testing.T) {
 	for _, tc := range []struct {
 		method, path, role, body string
 		status                   int
+		message                  string
 	}{
-		{"GET", "/api/news/all", "service", "", 403},
-		{"POST", "/api/news", "admin", "{}", 403},
-		{"PUT", "/api/news/" + id, "service", "{}", 403},
-		{"POST", "/api/news/" + id + "/publish", "", "", 403},
-		{"POST", "/api/news/" + id + "/unpublish", "service", "", 403},
-		{"GET", "/api/news?category=routes", "", "", 400},
-		{"GET", "/api/news?offset=2147483648", "", "", 400},
-		{"GET", "/api/news?limit=0", "", "", 400},
-		{"GET", "/api/news?offset=-20", "", "", 400},
-		{"PUT", "/api/news/no-id", "admin", "{}", 400},
-		{"PUT", "/api/news/" + id, "admin", `{"title":" ","category":"GENERAL"}`, 400},
-		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEN"}`, 400},
-		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEAR","imageUrl":"https://site.test/a b"}`, 400},
-		{"POST", "/api/news", "service", "{}", 400},
-		{"POST", "/api/news", "service", `{"title":"A","url":"ftp://a","category":"GENERAL"}`, 400},
+		{"GET", "/api/news/all", "service", "", 403, ""},
+		{"POST", "/api/news", "admin", "{}", 403, ""},
+		{"PUT", "/api/news/" + id, "service", "{}", 403, ""},
+		{"POST", "/api/news/" + id + "/publish", "", "", 403, ""},
+		{"POST", "/api/news/" + id + "/unpublish", "service", "", 403, ""},
+		{"GET", "/api/news?category=routes", "", "", 400, "Некорректная категория новости"},
+		{"GET", "/api/news?offset=2147483648", "", "", 400, "Некорректное смещение страницы"},
+		{"GET", "/api/news?limit=invalid", "", "", 400, "limit должен быть положительным целым числом"},
+		{"GET", "/api/news?limit=0", "", "", 400, "limit должен быть положительным целым числом"},
+		{"GET", "/api/news?offset=-20", "", "", 400, "Некорректное смещение страницы"},
+		{"PUT", "/api/news/no-id", "admin", "{}", 400, "Некорректный идентификатор новости"},
+		{"PUT", "/api/news/" + id, "admin", `{"title":" ","category":"GENERAL"}`, 400, "title: Поле 'title' не может быть пустым"},
+		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEN"}`, 400, "Некорректная категория новости"},
+		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEAR","imageUrl":"https://site.test/a b"}`, 400, "Невалидный URL: 'https://site.test/a b'"},
+		{"POST", "/api/news", "service", "{}", 400, "title: Поле 'title' не может быть пустым; category: Поле 'category' обязательно; url: Поле 'url' не может быть пустым; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно"},
+		{"POST", "/api/news", "service", `{"title":"A","url":"ftp://a","category":"GENERAL"}`, 400, "Невалидный URL: 'ftp://a'; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно"},
+		{"POST", "/api/news", "service", `{"title":"A","url":"bad URL","category":"GENERAL","sourceId":null,"publishedAt":null}`, 400, "Невалидный URL: 'bad URL'; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно"},
 	} {
 		w := request(mux, tc.method, tc.path, tc.role, tc.body)
 		if w.Code != tc.status {
 			t.Errorf("%s %s: got %d want %d", tc.method, tc.path, w.Code, tc.status)
 		}
+		if tc.message != "" {
+			requireMessage(t, w, tc.message)
+		}
+	}
+}
+
+func requireMessage(t *testing.T, w *httptest.ResponseRecorder, want string) {
+	t.Helper()
+	var response struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Message != want {
+		t.Errorf("error message: got %q; want %q (%v)", response.Message, want, err)
 	}
 }
 
@@ -145,7 +161,7 @@ func TestMutations(t *testing.T) {
 	id := uuid.New()
 	body := fmt.Sprintf(`{"title":"original","category":"ROUTES","sourceId":"%s","url":"https://example.org/article","publishedAt":"2026-01-25T13:20:00+03:00"}`, id)
 	w := request(mux, "POST", "/api/news", "service", body)
-	if w.Code != 201 || s.input.SourceID == nil || *s.input.SourceID != id || s.input.Summary != "" || s.input.ImageURL != nil || s.input.PublishedAt.UTC().Hour() != 10 {
+	if w.Code != 201 || s.input.SourceID != id || s.input.Summary != "" || s.input.ImageURL != nil || s.input.PublishedAt.UTC().Hour() != 10 {
 		t.Fatalf("ingest: status=%d payload=%+v", w.Code, s.input)
 	}
 	w = request(mux, "PUT", "/api/news/"+id.String(), "admin", `{"title":"new","category":"GEAR","summary":null,"imageUrl":null}`)
@@ -162,9 +178,16 @@ func TestMutations(t *testing.T) {
 			t.Fatalf("%s: %d %v", op, w.Code, s.visible)
 		}
 	}
-	s.err = entity.NewsNotFound("Новость не найдена")
+	s.err = fmt.Errorf("store: %w", entity.NewsNotFound{ID: id, Cause: entity.ErrNewsNotFound})
 	w = request(mux, "POST", "/api/news/"+id.String()+"/publish", "admin", "")
-	if w.Code != 404 || !strings.Contains(w.Body.String(), s.err.Error()) {
-		t.Fatalf("not found: %d %s", w.Code, w.Body)
+	if w.Code != 404 {
+		t.Fatalf("missing article: %d %s", w.Code, w.Body)
 	}
+	requireMessage(t, w, "Новость "+id.String()+" не найдена")
+	s.err = fmt.Errorf("store: %w", entity.NewsNotFound{ID: id, Cause: entity.ErrSourceNotFound})
+	w = request(mux, "POST", "/api/news", "service", body)
+	if w.Code != 404 {
+		t.Fatalf("missing source: %d %s", w.Code, w.Body)
+	}
+	requireMessage(t, w, "Источник "+id.String()+" не найден")
 }
