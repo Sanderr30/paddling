@@ -39,6 +39,8 @@ func newHandler(queries *sqlc.Queries, access *authusecase.Service, static *os.R
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	root.Handle("/api", api)
-	root.HandleFunc("GET /", serveStatic(static))
+	frontend := http.NewServeMux()
+	frontend.HandleFunc("GET /", serveStatic(static))
+	root.Handle("/", frontend)
 	return root
 }
