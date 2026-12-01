@@ -2,28 +2,27 @@
 
 FROM liquibase/liquibase:5.0.2 AS migrations
 RUN lpm add postgresql --global
-COPY --from=schema /changelog/ /liquibase/changelog/db/changelog/
+COPY backend/db/changelog/ /liquibase/changelog/db/changelog/
 
 FROM node:24-bookworm-slim AS web-build
 WORKDIR /web
-COPY --from=frontend /package.json /package-lock.json ./
+COPY web/package.json web/package-lock.json ./
 RUN npm ci
-COPY --from=frontend /index.html /vite.config.js ./
-COPY --from=frontend /src/ ./src/
-RUN npm run build -- --outDir /build/static
+COPY web/ ./
+RUN npm run build
 
 FROM golang:1.26-bookworm AS go-build
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY backend/go.mod backend/go.sum ./
 RUN go mod download
-COPY cmd/ ./cmd/
-COPY internal/ ./internal/
+COPY backend/cmd/ ./cmd/
+COPY backend/internal/ ./internal/
 RUN CGO_ENABLED=0 go build -trimpath -o /build/paddling ./cmd/paddling
 
 FROM scratch AS api
 COPY --from=go-build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=go-build /build/paddling /paddling
-COPY --from=web-build /build/static/ /srv/static/
+COPY --from=web-build /web/dist/ /srv/static/
 USER 65532:65532
 ENV STATIC_DIR=/srv/static
 EXPOSE 8081

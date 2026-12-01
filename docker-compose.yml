@@ -1,8 +1,6 @@
-x-go-build: &go-build
-  context: ./backend
-  additional_contexts:
-    frontend: ./web
-    schema: ./app/src/main/resources/db
+x-backend-build: &backend-build
+  context: .
+  dockerfile: backend/Dockerfile
 
 services:
   postgres:
@@ -24,9 +22,8 @@ services:
       retries: 10
 
   migrate:
-    profiles: [go]
     build:
-      <<: *go-build
+      <<: *backend-build
       target: migrations
     depends_on:
       postgres:
@@ -41,9 +38,8 @@ services:
       - --changelog-file=db/changelog/db.changelog-master.yaml
 
   api:
-    profiles: [go]
     build:
-      <<: *go-build
+      <<: *backend-build
       target: api
     depends_on:
       migrate:

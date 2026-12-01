@@ -1,7 +1,7 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: "../app/src/main/resources/db/changelog/*.sql"
+    schema: "db/changelog/*.sql"
     queries: internal/repository/queries
     gen:
       go:

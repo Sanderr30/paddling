@@ -38,7 +38,7 @@ func Load() (Config, error) {
 	return Config{
 		DatabaseURL:   database.String(),
 		ListenAddress: net.JoinHostPort(setting("SERVER_ADDRESS", "127.0.0.1"), listenPort),
-		StaticDir:     setting("STATIC_DIR", "../app/src/main/resources/static"),
+		StaticDir:     setting("STATIC_DIR", "../web/dist"),
 		APIKey:        os.Getenv("API_KEY"),
 		JWTSecret:     os.Getenv("JWT_SECRET"),
 		AdminUsername: setting("ADMIN_USERNAME", "admin"),
