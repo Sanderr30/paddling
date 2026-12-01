@@ -1,20 +1,45 @@
 package news
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
-	newsusecase "github.com/Sanderr30/paddling/backend/internal/usecase/news"
 	"github.com/google/uuid"
-	"time"
 )
 
-type handler struct{ news *newsusecase.Service }
+type newsService interface {
+	List(context.Context, entity.NewsListQuery) ([]entity.News, error)
+	Ingest(context.Context, entity.NewsIngest) (entity.News, error)
+	Update(context.Context, uuid.UUID, entity.NewsEdit) (entity.News, error)
+	SetPublished(context.Context, uuid.UUID, bool) (entity.News, error)
+}
+
+type handler struct{ news newsService }
+
+type editRequest struct {
+	Title    string  `json:"title"`
+	Category string  `json:"category"`
+	Summary  string  `json:"summary"`
+	ImageURL *string `json:"imageUrl"`
+}
+
+func (in editRequest) edit() entity.NewsEdit {
+	return entity.NewsEdit{Title: in.Title, Category: in.Category, Summary: in.Summary, ImageURL: in.ImageURL}
+}
+
+type ingestRequest struct {
+	editRequest
+	URL         string     `json:"url"`
+	PublishedAt *time.Time `json:"publishedAt"`
+	SourceID    *uuid.UUID `json:"sourceId"`
+}
 
 type newsResponse struct {
 	ID          uuid.UUID `json:"id"`
@@ -32,7 +57,7 @@ func response(v entity.News) newsResponse {
 		Summary: v.Summary, ImageURL: v.ImageURL, Published: v.Published}
 }
 
-func Register(mux *http.ServeMux, service *newsusecase.Service, admin, parser httpapi.Guard) {
+func Register(mux *http.ServeMux, service newsService, admin, parser httpapi.Guard) {
 	h := handler{news: service}
 	mux.HandleFunc("GET /api/news", h.list(false))
 	mux.HandleFunc("GET /api/news/all", admin(h.list(true)))
@@ -47,12 +72,12 @@ func (h handler) list(all bool) http.HandlerFunc {
 		q := r.URL.Query()
 		limit, err := queryInt(q.Get("limit"), 20)
 		if err != nil {
-			writeError(w, newsusecase.InvalidLimit)
+			writeError(w, entity.NewsInvalidLimit)
 			return
 		}
 		offset, err := queryInt(q.Get("offset"), 0)
 		if err != nil {
-			writeError(w, newsusecase.InvalidOffset)
+			writeError(w, entity.NewsInvalidOffset)
 			return
 		}
 		rows, err := h.news.List(r.Context(), entity.NewsListQuery{All: all, Category: q.Get("category"), Limit: limit, Offset: offset})
@@ -77,11 +102,11 @@ func queryInt(value string, fallback int32) (int32, error) {
 }
 
 func (h handler) ingest(w http.ResponseWriter, r *http.Request) {
-	var v entity.NewsIngest
+	var v ingestRequest
 	if !httpapi.Decode(w, r, &v) {
 		return
 	}
-	saved, err := h.news.Ingest(r.Context(), v)
+	saved, err := h.news.Ingest(r.Context(), entity.NewsIngest{NewsEdit: v.edit(), URL: v.URL, PublishedAt: v.PublishedAt, SourceID: v.SourceID})
 	writeItem(w, http.StatusCreated, saved, err)
 }
 
@@ -98,11 +123,11 @@ func (h handler) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var v entity.NewsEdit
+	var v editRequest
 	if !httpapi.Decode(w, r, &v) {
 		return
 	}
-	saved, err := h.news.Update(r.Context(), id, v)
+	saved, err := h.news.Update(r.Context(), id, v.edit())
 	writeItem(w, http.StatusOK, saved, err)
 }
 

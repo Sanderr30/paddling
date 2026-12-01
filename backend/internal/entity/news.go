@@ -43,6 +43,11 @@ type NewsValidationError string
 
 func (e NewsValidationError) Error() string { return string(e) }
 
+const (
+	NewsInvalidLimit  NewsValidationError = "limit должен быть положительным целым числом"
+	NewsInvalidOffset NewsValidationError = "Некорректное смещение страницы"
+)
+
 type NewsNotFound string
 
 func (e NewsNotFound) Error() string { return string(e) }

@@ -21,11 +21,6 @@ type Service struct{ repository Repository }
 
 func New(repository Repository) *Service { return &Service{repository: repository} }
 
-const (
-	InvalidLimit  entity.NewsValidationError = "limit должен быть положительным целым числом"
-	InvalidOffset entity.NewsValidationError = "Некорректное смещение страницы"
-)
-
 func validCategory(s string) bool {
 	switch s {
 	case "COMPETITIONS", "GEAR", "WATER_LEVELS", "ROUTES", "GENERAL":
@@ -40,12 +35,12 @@ func (s *Service) List(ctx context.Context, q entity.NewsListQuery) ([]entity.Ne
 		return nil, entity.NewsValidationError("Некорректная категория новости")
 	}
 	if q.Limit <= 0 {
-		return nil, InvalidLimit
+		return nil, entity.NewsInvalidLimit
 	}
 	// Page offsets are rounded towards zero, matching the original feed.
 	q.Offset = q.Offset / q.Limit * q.Limit
 	if q.Offset < 0 {
-		return nil, InvalidOffset
+		return nil, entity.NewsInvalidOffset
 	}
 	return s.repository.List(ctx, q)
 }
