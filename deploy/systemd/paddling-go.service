@@ -1,0 +1,23 @@
+[Unit]
+Description=Paddling Go API and React frontend
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=paddling
+WorkingDirectory=/srv/paddling/go
+Environment=SERVER_ADDRESS=127.0.0.1
+Environment=SERVER_PORT=8081
+Environment=STATIC_DIR=/srv/paddling/go/static
+EnvironmentFile=/srv/paddling/.env
+ExecStart=/srv/paddling/go/paddling
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=25s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
