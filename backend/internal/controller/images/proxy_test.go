@@ -3,6 +3,7 @@ package images
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -54,15 +55,23 @@ func TestProxyResponse(t *testing.T) {
 
 func TestProxyErrors(t *testing.T) {
 	for _, tc := range []struct {
-		err    error
-		status int
+		err     error
+		status  int
+		message string
 	}{
-		{usecase.ErrInvalidURL, 400}, {usecase.ErrUnknownSource, 400}, {usecase.ErrContentType, 400}, {usecase.ErrTooLarge, 400},
-		{usecase.ErrFetch, 404}, {usecase.ErrUpstreamStatus, 404}, {usecase.ErrSourceLookup, 500},
+		{usecase.ErrInvalidURL, 400, "Невалидный URL картинки"},
+		{usecase.ErrUnknownSource, 400, "URL картинки не относится к известному источнику"},
+		{usecase.ErrContentType, 400, "URL не является поддерживаемой картинкой"},
+		{usecase.ErrTooLarge, 400, "Размер картинки превышает лимит"},
+		{usecase.ErrFetch, 404, "Не удалось получить картинку"},
+		{usecase.ErrUpstreamStatus, 404, "Источник картинки недоступен"},
+		{usecase.ErrSourceLookup, 500, "Не удалось проверить источник картинки"},
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			mux := http.NewServeMux()
-			Register(mux, getFunc(func(context.Context, string) (usecase.Image, error) { return usecase.Image{}, tc.err }))
+			Register(mux, getFunc(func(context.Context, string) (usecase.Image, error) {
+				return usecase.Image{}, fmt.Errorf("adapter context: %w", tc.err)
+			}))
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url=https://news.example/cover", nil))
 			var body struct {
@@ -71,7 +80,7 @@ func TestProxyErrors(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if w.Code != tc.status || body.Message != tc.err.Error() {
+			if w.Code != tc.status || body.Message != tc.message {
 				t.Fatalf("status %d, body %s", w.Code, w.Body.String())
 			}
 		})

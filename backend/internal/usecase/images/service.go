@@ -11,13 +11,13 @@ import (
 const MaxBytes = 8 << 20
 
 var (
-	ErrInvalidURL     = errors.New("Невалидный URL картинки")
-	ErrSourceLookup   = errors.New("Не удалось проверить источник картинки")
-	ErrUnknownSource  = errors.New("URL картинки не относится к известному источнику")
-	ErrFetch          = errors.New("Не удалось получить картинку")
-	ErrUpstreamStatus = errors.New("Источник картинки недоступен")
-	ErrTooLarge       = errors.New("Размер картинки превышает лимит")
-	ErrContentType    = errors.New("URL не является поддерживаемой картинкой")
+	ErrInvalidURL     = errors.New("invalid image URL")
+	ErrSourceLookup   = errors.New("image source lookup failed")
+	ErrUnknownSource  = errors.New("unknown image source")
+	ErrFetch          = errors.New("image fetch failed")
+	ErrUpstreamStatus = errors.New("image source unavailable")
+	ErrTooLarge       = errors.New("image exceeds size limit")
+	ErrContentType    = errors.New("unsupported image type")
 )
 
 type Fetched struct {
