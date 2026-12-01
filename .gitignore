@@ -28,6 +28,7 @@ htmlcov/
 # --- База данных / бэкапы ---
 *.sql
 !app/src/main/resources/db/changelog/**/*.sql
+!backend/internal/repository/queries/*.sql
 *.dump
 /deploy/backups/
 
