@@ -72,3 +72,15 @@ func TestStartupRequiresCredentials(t *testing.T) {
 		t.Fatalf("unexpected startup result: %v", err)
 	}
 }
+
+func TestAuthConfigurationErrors(t *testing.T) {
+	for _, tc := range []struct{ apiKey, secret, want string }{
+		{"", "", "API_KEY must be configured"},
+		{"service-key", strings.Repeat("x", 31), "JWT_SECRET must be at least 32 bytes"},
+	} {
+		_, err := newAuth(nil, tc.apiKey, tc.secret)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("configuration error = %v, want %q", err, tc.want)
+		}
+	}
+}
