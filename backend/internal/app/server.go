@@ -8,69 +8,40 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Sanderr30/paddling/backend/internal/config"
 	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func setting(name, fallback string) string {
-	if v, ok := os.LookupEnv(name); ok {
-		return v
-	}
-	return fallback
-}
-
-func port(name, fallback string) (string, error) {
-	value := setting(name, fallback)
-	n, err := strconv.ParseUint(value, 10, 16)
-	if err != nil || n == 0 {
-		return "", fmt.Errorf("%s must be a port number between 1 and 65535", name)
-	}
-	return strconv.FormatUint(n, 10), nil
-}
-
-func databaseURL(port string) string {
-	name := setting("POSTGRES_DB", "paddling")
-	u := url.URL{Scheme: "postgres", Host: net.JoinHostPort(setting("POSTGRES_HOST", "localhost"), port),
-		User: url.UserPassword(setting("POSTGRES_USER", "paddling"), setting("POSTGRES_PASSWORD", "change-me")),
-		Path: "/" + name, RawPath: "/" + url.PathEscape(name)}
-	return u.String()
-}
-
 func Run(ctx context.Context) error {
-	dbPort, err := port("POSTGRES_PORT", "5432")
-	if err != nil {
-		return err
-	}
-	listenPort, err := port("SERVER_PORT", "8081")
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	db, err := pgxpool.New(startup, databaseURL(dbPort))
+	db, err := pgxpool.New(startup, cfg.DatabaseURL)
 	if err != nil {
 		return errors.New("invalid PostgreSQL connection configuration")
 	}
 	defer db.Close()
 	queries := sqlc.New(db)
-	access, err := newAuth(queries, os.Getenv("API_KEY"), os.Getenv("JWT_SECRET"))
+	access, err := newAuth(queries, cfg.APIKey, cfg.JWTSecret)
 	if err != nil {
 		return err
 	}
 	if err := db.Ping(startup); err != nil {
 		return errors.New("cannot connect to PostgreSQL")
 	}
-	if err := access.Bootstrap(startup, setting("ADMIN_USERNAME", "admin"), os.Getenv("ADMIN_PASSWORD")); err != nil {
+	if err := access.Bootstrap(startup, cfg.AdminUsername, cfg.AdminPassword); err != nil {
 		return errors.New("cannot initialize admin account: check database migrations and ADMIN_USERNAME/ADMIN_PASSWORD")
 	}
 	cancel()
-	static, err := os.OpenRoot(setting("STATIC_DIR", "../app/src/main/resources/static"))
+	static, err := os.OpenRoot(cfg.StaticDir)
 	if err != nil {
 		return fmt.Errorf("open frontend directory: %w", err)
 	}
@@ -79,7 +50,7 @@ func Run(ctx context.Context) error {
 		return errors.New("frontend index.html is missing in STATIC_DIR")
 	}
 
-	ln, err := net.Listen("tcp", net.JoinHostPort(setting("SERVER_ADDRESS", "127.0.0.1"), listenPort))
+	ln, err := net.Listen("tcp", cfg.ListenAddress)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}

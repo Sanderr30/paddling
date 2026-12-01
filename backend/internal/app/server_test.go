@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestFrontendAndAPIPaths(t *testing.T) {
@@ -62,21 +60,6 @@ func TestFrontendAndAPIPaths(t *testing.T) {
 				t.Fatal("HEAD returned a body")
 			}
 		})
-	}
-}
-
-func TestPostgresConnectionSettings(t *testing.T) {
-	t.Setenv("POSTGRES_HOST", "::1")
-	t.Setenv("POSTGRES_USER", "reader@news")
-	t.Setenv("POSTGRES_PASSWORD", "p@ss/%:?#")
-	t.Setenv("POSTGRES_DB", "news/weekly?test#1")
-	cfg, err := pgxpool.ParseConfig(databaseURL("5439"))
-	if err != nil {
-		t.Fatal("generated invalid PostgreSQL URL")
-	}
-	got := cfg.ConnConfig
-	if got.Host != "::1" || got.Port != 5439 || got.User != "reader@news" || got.Password != "p@ss/%:?#" || got.Database != "news/weekly?test#1" {
-		t.Fatal("PostgreSQL connection settings changed on round trip")
 	}
 }
 
