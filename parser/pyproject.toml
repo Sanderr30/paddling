@@ -10,10 +10,6 @@ dependencies = [
     "pydantic-settings>=2.4",
 ]
 
-# app/ теперь Java (Spring Boot) — общего Python-ядра больше нет.
-# parser ходит в него по HTTP (GET /api/sources, POST /api/news, см.
-# parser/infrastructure/backend_client.py), Postgres напрямую не трогает.
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -8,8 +8,6 @@ requires-python = ">=3.11"
 package = false
 
 [tool.uv.workspace]
-# app/ — Java/Gradle-проект (Spring Boot планируется), не участвует
-# в uv workspace. Питоновские пакеты — только bot/ и parser/.
 members = ["bot", "parser"]
 
 [tool.ruff]
