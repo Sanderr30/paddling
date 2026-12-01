@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
 	newsusecase "github.com/Sanderr30/paddling/backend/internal/usecase/news"
-	"github.com/google/uuid"
 )
 
 type stubStore struct {
@@ -77,71 +78,153 @@ func request(mux *http.ServeMux, method, url, role, body string) *httptest.Respo
 
 func TestFeed(t *testing.T) {
 	id := uuid.New()
-	s := &stubStore{result: entity.News{ID: id, Title: "River news", URL: "https://test.example/story",
-		Category: "WATER_LEVELS", PublishedAt: time.Unix(0, 0).UTC(), Summary: "A summary", Published: true}}
-	wantBody := map[string]any{"id": id.String(), "title": "River news", "url": "https://test.example/story",
-		"category": "water_levels", "publishedAt": "1970-01-01T00:00:00Z", "summary": "A summary",
-		"imageUrl": nil, "published": true}
-	mux := testMux(s)
-	tests := []struct {
-		url, role string
-		want      entity.NewsListQuery
-	}{
-		{"/api/news", "", entity.NewsListQuery{Limit: 20}},
-		{"/api/news?offset=-1", "", entity.NewsListQuery{Limit: 20}},
-		{"/api/news?limit=80000", "", entity.NewsListQuery{Limit: 80000}},
-		{"/api/news/all?limit=20&offset=-19", "admin", entity.NewsListQuery{All: true, Limit: 20}},
-		{"/api/news/all?category=WATER_LEVELS&limit=5&offset=8", "admin", entity.NewsListQuery{All: true, Category: "WATER_LEVELS", Limit: 5, Offset: 5}},
+	store := &stubStore{result: entity.News{
+		ID:          id,
+		Title:       "River news",
+		URL:         "https://test.example/story",
+		Category:    "WATER_LEVELS",
+		PublishedAt: time.Unix(0, 0).UTC(),
+		Summary:     "A summary",
+		Published:   true,
+	}}
+	wantBody := map[string]any{
+		"id":          id.String(),
+		"title":       "River news",
+		"url":         "https://test.example/story",
+		"category":    "water_levels",
+		"publishedAt": "1970-01-01T00:00:00Z",
+		"summary":     "A summary",
+		"imageUrl":    nil,
+		"published":   true,
 	}
-	for _, tc := range tests {
-		w := request(mux, "GET", tc.url, tc.role, "")
-		if w.Code != 200 || s.query != tc.want {
-			t.Fatalf("%s: status=%d query=%+v", tc.url, w.Code, s.query)
-		}
-		var body []map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 1 {
-			t.Fatalf("invalid feed: %s", w.Body)
-		}
-		row := body[0]
-		if !maps.Equal(row, wantBody) {
-			t.Fatalf("wrong response fields: %v", row)
-		}
+	mux := testMux(store)
+
+	tests := []struct {
+		url  string
+		role string
+		want entity.NewsListQuery
+	}{
+		{url: "/api/news", want: entity.NewsListQuery{Limit: 20}},
+		{url: "/api/news?offset=-1", want: entity.NewsListQuery{Limit: 20}},
+		{url: "/api/news?limit=80000", want: entity.NewsListQuery{Limit: 80000}},
+		{url: "/api/news/all?limit=20&offset=-19", role: "admin", want: entity.NewsListQuery{All: true, Limit: 20}},
+		{
+			url:  "/api/news/all?category=WATER_LEVELS&limit=5&offset=8",
+			role: "admin",
+			want: entity.NewsListQuery{All: true, Category: "WATER_LEVELS", Limit: 5, Offset: 5},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			w := request(mux, "GET", tt.url, tt.role, "")
+			if w.Code != 200 || store.query != tt.want {
+				t.Fatalf("%s: status=%d query=%+v", tt.url, w.Code, store.query)
+			}
+
+			var body []map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 1 {
+				t.Fatalf("invalid feed: %s", w.Body)
+			}
+
+			row := body[0]
+			if !maps.Equal(row, wantBody) {
+				t.Fatalf("wrong response fields: %v", row)
+			}
+		})
 	}
 }
 
 func TestValidationAndGuards(t *testing.T) {
 	mux := testMux(nil) // any attempt to call the repository fails the test
 	id := uuid.NewString()
-	for _, tc := range []struct {
-		method, path, role, body string
-		status                   int
-		message                  string
+	tests := []struct {
+		name    string
+		method  string
+		path    string
+		role    string
+		body    string
+		status  int
+		message string
 	}{
-		{"GET", "/api/news/all", "service", "", 403, ""},
-		{"POST", "/api/news", "admin", "{}", 403, ""},
-		{"PUT", "/api/news/" + id, "service", "{}", 403, ""},
-		{"POST", "/api/news/" + id + "/publish", "", "", 403, ""},
-		{"POST", "/api/news/" + id + "/unpublish", "service", "", 403, ""},
-		{"GET", "/api/news?category=routes", "", "", 400, "Некорректная категория новости"},
-		{"GET", "/api/news?offset=2147483648", "", "", 400, "Некорректное смещение страницы"},
-		{"GET", "/api/news?limit=invalid", "", "", 400, "limit должен быть положительным целым числом"},
-		{"GET", "/api/news?limit=0", "", "", 400, "limit должен быть положительным целым числом"},
-		{"GET", "/api/news?offset=-20", "", "", 400, "Некорректное смещение страницы"},
-		{"PUT", "/api/news/no-id", "admin", "{}", 400, "Некорректный идентификатор новости"},
-		{"PUT", "/api/news/" + id, "admin", `{"title":" ","category":"GENERAL"}`, 400, "title: Поле 'title' не может быть пустым"},
-		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEN"}`, 400, "Некорректная категория новости"},
-		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEAR","imageUrl":"https://site.test/a b"}`, 400, "Невалидный URL: 'https://site.test/a b'"},
-		{"POST", "/api/news", "service", "{}", 400, "title: Поле 'title' не может быть пустым; category: Поле 'category' обязательно; url: Поле 'url' не может быть пустым; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно"},
-		{"POST", "/api/news", "service", `{"title":"A","url":"ftp://a","category":"GENERAL"}`, 400, "Невалидный URL: 'ftp://a'; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно"},
-		{"POST", "/api/news", "service", `{"title":"A","url":"bad URL","category":"GENERAL","sourceId":null,"publishedAt":null}`, 400, "Невалидный URL: 'bad URL'; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно"},
-	} {
-		w := request(mux, tc.method, tc.path, tc.role, tc.body)
-		if w.Code != tc.status {
-			t.Errorf("%s %s: got %d want %d", tc.method, tc.path, w.Code, tc.status)
-		}
-		if tc.message != "" {
-			requireMessage(t, w, tc.message)
-		}
+		{name: "parser reads admin feed", method: "GET", path: "/api/news/all", role: "service", status: 403},
+		{name: "admin imports article", method: "POST", path: "/api/news", role: "admin", body: "{}", status: 403},
+		{name: "parser edits article", method: "PUT", path: "/api/news/" + id, role: "service", body: "{}", status: 403},
+		{name: "anonymous publishes article", method: "POST", path: "/api/news/" + id + "/publish", status: 403},
+		{name: "parser hides article", method: "POST", path: "/api/news/" + id + "/unpublish", role: "service", status: 403},
+		{
+			name: "unknown category", method: "GET", path: "/api/news?category=routes",
+			status:  400,
+			message: "Некорректная категория новости",
+		},
+		{
+			name: "offset overflow", method: "GET", path: "/api/news?offset=2147483648",
+			status:  400,
+			message: "Некорректное смещение страницы",
+		},
+		{
+			name: "non-numeric limit", method: "GET", path: "/api/news?limit=invalid",
+			status:  400,
+			message: "limit должен быть положительным целым числом",
+		},
+		{
+			name: "zero limit", method: "GET", path: "/api/news?limit=0",
+			status:  400,
+			message: "limit должен быть положительным целым числом",
+		},
+		{
+			name: "negative page offset", method: "GET", path: "/api/news?offset=-20",
+			status:  400,
+			message: "Некорректное смещение страницы",
+		},
+		{
+			name: "invalid article ID", method: "PUT", path: "/api/news/no-id", role: "admin",
+			body: "{}", status: 400,
+			message: "Некорректный идентификатор новости",
+		},
+		{
+			name: "blank title", method: "PUT", path: "/api/news/" + id, role: "admin",
+			body: `{"title":" ","category":"GENERAL"}`, status: 400,
+			message: "title: Поле 'title' не может быть пустым",
+		},
+		{
+			name: "unknown edit category", method: "PUT", path: "/api/news/" + id, role: "admin",
+			body: `{"title":"A","category":"GEN"}`, status: 400,
+			message: "Некорректная категория новости",
+		},
+		{
+			name: "invalid image URL", method: "PUT", path: "/api/news/" + id, role: "admin",
+			body: `{"title":"A","category":"GEAR","imageUrl":"https://site.test/a b"}`, status: 400,
+			message: "Невалидный URL: 'https://site.test/a b'",
+		},
+		{
+			name: "missing import fields", method: "POST", path: "/api/news", role: "service",
+			body: "{}", status: 400,
+			message: "title: Поле 'title' не может быть пустым; category: Поле 'category' обязательно; url: Поле 'url' не может быть пустым; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно",
+		},
+		{
+			name: "unsupported URL scheme", method: "POST", path: "/api/news", role: "service",
+			body: `{"title":"A","url":"ftp://a","category":"GENERAL"}`, status: 400,
+			message: "Невалидный URL: 'ftp://a'; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно",
+		},
+		{
+			name: "null source and date", method: "POST", path: "/api/news", role: "service",
+			body: `{"title":"A","url":"bad URL","category":"GENERAL","sourceId":null,"publishedAt":null}`, status: 400,
+			message: "Невалидный URL: 'bad URL'; sourceId: Поле 'sourceId' обязательно; publishedAt: Поле 'publishedAt' обязательно",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := request(mux, tt.method, tt.path, tt.role, tt.body)
+
+			if w.Code != tt.status {
+				t.Errorf("%s %s: got %d want %d", tt.method, tt.path, w.Code, tt.status)
+			}
+			if tt.message != "" {
+				requireMessage(t, w, tt.message)
+			}
+		})
 	}
 }
 

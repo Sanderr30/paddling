@@ -10,21 +10,24 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
 	newsusecase "github.com/Sanderr30/paddling/backend/internal/usecase/news"
 	"github.com/Sanderr30/paddling/backend/internal/validation"
-	"github.com/google/uuid"
 )
 
 type newsService interface {
-	List(context.Context, entity.NewsListQuery) ([]entity.News, error)
-	Ingest(context.Context, newsusecase.IngestInput) (entity.News, error)
-	Update(context.Context, uuid.UUID, entity.NewsEdit) (entity.News, error)
-	SetPublished(context.Context, uuid.UUID, bool) (entity.News, error)
+	List(ctx context.Context, query entity.NewsListQuery) ([]entity.News, error)
+	Ingest(ctx context.Context, input newsusecase.IngestInput) (entity.News, error)
+	Update(ctx context.Context, id uuid.UUID, edit entity.NewsEdit) (entity.News, error)
+	SetPublished(ctx context.Context, id uuid.UUID, published bool) (entity.News, error)
 }
 
-type handler struct{ news newsService }
+type handler struct {
+	news newsService
+}
 
 type editRequest struct {
 	Title    string  `json:"title"`
@@ -33,8 +36,13 @@ type editRequest struct {
 	ImageURL *string `json:"imageUrl"`
 }
 
-func (in editRequest) edit() entity.NewsEdit {
-	return entity.NewsEdit{Title: in.Title, Category: in.Category, Summary: in.Summary, ImageURL: in.ImageURL}
+func (req editRequest) edit() entity.NewsEdit {
+	return entity.NewsEdit{
+		Title:    req.Title,
+		Category: req.Category,
+		Summary:  req.Summary,
+		ImageURL: req.ImageURL,
+	}
 }
 
 type ingestRequest struct {
@@ -55,13 +63,22 @@ type newsResponse struct {
 	Published   bool      `json:"published"`
 }
 
-func response(v entity.News) newsResponse {
-	return newsResponse{ID: v.ID, Title: v.Title, URL: v.URL, Category: strings.ToLower(v.Category), PublishedAt: v.PublishedAt,
-		Summary: v.Summary, ImageURL: v.ImageURL, Published: v.Published}
+func response(article entity.News) newsResponse {
+	return newsResponse{
+		ID:          article.ID,
+		Title:       article.Title,
+		URL:         article.URL,
+		Category:    strings.ToLower(article.Category),
+		PublishedAt: article.PublishedAt,
+		Summary:     article.Summary,
+		ImageURL:    article.ImageURL,
+		Published:   article.Published,
+	}
 }
 
 func Register(mux *http.ServeMux, service newsService, admin, parser httpapi.Guard) {
 	h := handler{news: service}
+
 	mux.HandleFunc("GET /api/news", h.list(false))
 	mux.HandleFunc("GET /api/news/all", admin(h.list(true)))
 	mux.HandleFunc("POST /api/news", parser(h.ingest))
@@ -72,26 +89,36 @@ func Register(mux *http.ServeMux, service newsService, admin, parser httpapi.Gua
 
 func (h handler) list(all bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		limit, err := queryInt(q.Get("limit"), 20)
+		params := r.URL.Query()
+		limit, err := queryInt(params.Get("limit"), 20)
 		if err != nil {
 			writeError(w, validation.Problems{{Field: "limit", Rule: validation.InvalidLimit}})
 			return
 		}
-		offset, err := queryInt(q.Get("offset"), 0)
+
+		offset, err := queryInt(params.Get("offset"), 0)
 		if err != nil {
 			writeError(w, validation.Problems{{Field: "offset", Rule: validation.InvalidOffset}})
 			return
 		}
-		rows, err := h.news.List(r.Context(), entity.NewsListQuery{All: all, Category: q.Get("category"), Limit: limit, Offset: offset})
+
+		articles, err := h.news.List(r.Context(), entity.NewsListQuery{
+			All:      all,
+			Category: params.Get("category"),
+			Limit:    limit,
+			Offset:   offset,
+		})
+
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		payload := make([]newsResponse, len(rows))
-		for i, row := range rows {
-			payload[i] = response(row)
+
+		payload := make([]newsResponse, len(articles))
+		for i, article := range articles {
+			payload[i] = response(article)
 		}
+
 		httpapi.JSON(w, http.StatusOK, payload)
 	}
 }
@@ -100,16 +127,24 @@ func queryInt(value string, fallback int32) (int32, error) {
 	if value == "" {
 		return fallback, nil
 	}
-	v, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
-	return int32(v), err
+
+	parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
+	return int32(parsed), err
 }
 
 func (h handler) ingest(w http.ResponseWriter, r *http.Request) {
-	var v ingestRequest
-	if !httpapi.Decode(w, r, &v) {
+	var req ingestRequest
+	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	saved, err := h.news.Ingest(r.Context(), newsusecase.IngestInput{NewsEdit: v.edit(), URL: v.URL, PublishedAt: v.PublishedAt, SourceID: v.SourceID})
+
+	saved, err := h.news.Ingest(r.Context(), newsusecase.IngestInput{
+		NewsEdit:    req.edit(),
+		URL:         req.URL,
+		PublishedAt: req.PublishedAt,
+		SourceID:    req.SourceID,
+	})
+
 	writeItem(w, http.StatusCreated, saved, err)
 }
 
@@ -118,6 +153,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "Некорректный идентификатор новости")
 	}
+
 	return id, err == nil
 }
 
@@ -126,31 +162,35 @@ func (h handler) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var v editRequest
-	if !httpapi.Decode(w, r, &v) {
+
+	var req editRequest
+	if !httpapi.Decode(w, r, &req) {
 		return
 	}
-	saved, err := h.news.Update(r.Context(), id, v.edit())
+
+	saved, err := h.news.Update(r.Context(), id, req.edit())
 	writeItem(w, http.StatusOK, saved, err)
 }
 
-func (h handler) publish(value bool) http.HandlerFunc {
+func (h handler) publish(published bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok {
 			return
 		}
-		saved, err := h.news.SetPublished(r.Context(), id, value)
+
+		saved, err := h.news.SetPublished(r.Context(), id, published)
 		writeItem(w, http.StatusOK, saved, err)
 	}
 }
 
-func writeItem(w http.ResponseWriter, status int, v entity.News, err error) {
+func writeItem(w http.ResponseWriter, status int, article entity.News, err error) {
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	httpapi.JSON(w, status, response(v))
+
+	httpapi.JSON(w, status, response(article))
 }
 
 func writeError(w http.ResponseWriter, err error) {
@@ -159,6 +199,7 @@ func writeError(w http.ResponseWriter, err error) {
 		httpapi.Error(w, http.StatusBadRequest, httpapi.ValidationMessage(invalid))
 		return
 	}
+
 	var missing entity.NewsNotFound
 	if errors.As(err, &missing) {
 		message := fmt.Sprintf("Новость %s не найдена", missing.ID)
@@ -168,6 +209,7 @@ func writeError(w http.ResponseWriter, err error) {
 		httpapi.Error(w, http.StatusNotFound, message)
 		return
 	}
+
 	slog.Error("news storage failed", "error", err)
 	httpapi.Error(w, http.StatusInternalServerError, "Внутренняя ошибка сервера")
 }

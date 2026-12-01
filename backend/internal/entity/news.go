@@ -48,5 +48,10 @@ type NewsNotFound struct {
 	Cause error
 }
 
-func (e NewsNotFound) Error() string { return e.Cause.Error() + ": " + e.ID.String() }
-func (e NewsNotFound) Unwrap() error { return e.Cause }
+func (e NewsNotFound) Error() string {
+	return e.Cause.Error() + ": " + e.ID.String()
+}
+
+func (e NewsNotFound) Unwrap() error {
+	return e.Cause
+}
