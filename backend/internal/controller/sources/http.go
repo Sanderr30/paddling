@@ -8,7 +8,7 @@ import (
 
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
-	sourceusecase "github.com/Sanderr30/paddling/backend/internal/usecase/sources"
+	"github.com/Sanderr30/paddling/backend/internal/validation"
 	"github.com/google/uuid"
 )
 
@@ -109,12 +109,12 @@ func readID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 }
 
 func respond(w http.ResponseWriter, status int, s entity.Source, err error, id uuid.UUID, slug string) {
-	var invalid sourceusecase.ValidationError
+	var problems validation.Problems
 	switch {
 	case err == nil:
 		httpapi.JSON(w, status, toResponse(s))
-	case errors.As(err, &invalid):
-		httpapi.Error(w, http.StatusBadRequest, invalid.Error())
+	case errors.As(err, &problems):
+		httpapi.Error(w, http.StatusBadRequest, httpapi.ValidationMessage(problems))
 	case errors.Is(err, entity.ErrSourceNotFound):
 		httpapi.Error(w, http.StatusNotFound, "Источник "+id.String()+" не найден")
 	case errors.Is(err, entity.ErrSourceSlugUsed):

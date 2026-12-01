@@ -2,7 +2,6 @@ package sources
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -44,32 +43,28 @@ func (s *Service) SetActive(ctx context.Context, id uuid.UUID, active bool) (ent
 	return s.repo.SetActive(ctx, id, active)
 }
 
-type ValidationError string
-
-func (e ValidationError) Error() string { return string(e) }
-
 var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func validate(name string, slug *string, baseURL string) error {
-	var messages []string
+	var problems validation.Problems
 	require := func(field, value string) {
 		if strings.TrimSpace(value) == "" {
-			messages = append(messages, fmt.Sprintf("%s: Поле '%s' не может быть пустым", field, field))
+			problems = append(problems, validation.Problem{Field: field, Rule: validation.Blank})
 		}
 	}
 	require("name", name)
 	if slug != nil {
 		require("slug", *slug)
 	}
-	require("baseUrl", baseURL)
-	if len(messages) > 0 {
-		return ValidationError(strings.Join(messages, "; "))
+	require("base_url", baseURL)
+	if len(problems) > 0 {
+		return problems
 	}
 	if slug != nil && !slugPattern.MatchString(*slug) {
-		return ValidationError(fmt.Sprintf("Невалидный slug: '%s'", *slug))
+		return validation.Problems{{Field: "slug", Rule: validation.InvalidSlug, Value: *slug}}
 	}
 	if !validation.ValidURL(baseURL) {
-		return ValidationError(fmt.Sprintf("Невалидный URL: '%s'", baseURL))
+		return validation.Problems{{Field: "base_url", Rule: validation.InvalidURL, Value: baseURL}}
 	}
 	return nil
 }
