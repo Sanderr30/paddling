@@ -8,11 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanderr30/paddling/backend/internal/entity"
-	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sanderr30/paddling/backend/internal/entity"
+	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 )
 
 // An isolated schema exercises the same foreign keys, enum and unique index used

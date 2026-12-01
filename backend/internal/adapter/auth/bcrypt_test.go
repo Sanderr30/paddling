@@ -1,8 +1,9 @@
 package auth
 
 import (
-	"golang.org/x/crypto/bcrypt"
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestSpringBCryptCompatibility(t *testing.T) {
