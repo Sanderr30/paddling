@@ -24,8 +24,13 @@ func (m memoryUsers) CreateIfMissing(_ context.Context, username, hash string) e
 
 type testPasswords struct{}
 
-func (testPasswords) Hash(password string) (string, error) { return "hash-" + password, nil }
-func (testPasswords) Matches(hash, password string) bool   { return hash == "hash-"+password }
+func (testPasswords) Hash(password string) (string, error) {
+	return "hash-" + password, nil
+}
+
+func (testPasswords) Matches(hash, password string) bool {
+	return hash == "hash-"+password
+}
 
 type testSessions struct {
 	issue func(string, time.Time, time.Time) (string, error)
@@ -34,22 +39,37 @@ type testSessions struct {
 func (s testSessions) Issue(name string, start, end time.Time) (string, error) {
 	return s.issue(name, start, end)
 }
-func (testSessions) Valid(token string) bool { return token == "session" }
+
+func (testSessions) Valid(token string) bool {
+	return token == "session"
+}
 
 func TestBootstrapKeepsExistingPassword(t *testing.T) {
 	users := memoryUsers{}
-	svc := New(users, testPasswords{}, testSessions{}, "service-key")
-	if err := svc.Bootstrap(t.Context(), "editor", "first-password"); err != nil {
+	service := New(users, testPasswords{}, testSessions{}, "service-key")
+
+	if err := service.Bootstrap(t.Context(), "editor", "first-password"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Bootstrap(t.Context(), "editor", "different-password"); err != nil {
+
+	if err := service.Bootstrap(t.Context(), "editor", "different-password"); err != nil {
 		t.Fatal(err)
 	}
+
 	if users["editor"] != "hash-first-password" {
 		t.Fatal("bootstrap replaced the existing hash")
 	}
-	for _, tc := range []struct{ user, password string }{{"editor", "different-password"}, {"missing", "first-password"}} {
-		if _, err := svc.Login(t.Context(), tc.user, tc.password); !errors.Is(err, ErrInvalidCredentials) {
+
+	tests := []struct {
+		user     string
+		password string
+	}{
+		{user: "editor", password: "different-password"},
+		{user: "missing", password: "first-password"},
+	}
+
+	for _, tc := range tests {
+		if _, err := service.Login(t.Context(), tc.user, tc.password); !errors.Is(err, ErrInvalidCredentials) {
 			t.Errorf("login error = %v", err)
 		}
 	}
@@ -57,31 +77,44 @@ func TestBootstrapKeepsExistingPassword(t *testing.T) {
 
 func TestIssueSession(t *testing.T) {
 	var signErr error
-	svc := New(memoryUsers{"editor": "hash-password"}, testPasswords{}, testSessions{issue: func(user string, start, end time.Time) (string, error) {
-		if user != "editor" || end.Sub(start) != 12*time.Hour {
-			t.Error("wrong session owner or duration")
-		}
-		return "session", signErr
-	}}, "service-key")
-	if token, err := svc.Login(t.Context(), "editor", "password"); err != nil || token != "session" {
+	users := memoryUsers{"editor": "hash-password"}
+	sessions := testSessions{
+		issue: func(user string, start, end time.Time) (string, error) {
+			if user != "editor" || end.Sub(start) != 12*time.Hour {
+				t.Error("wrong session owner or duration")
+			}
+			return "session", signErr
+		},
+	}
+	service := New(users, testPasswords{}, sessions, "service-key")
+
+	token, err := service.Login(t.Context(), "editor", "password")
+	if err != nil || token != "session" {
 		t.Fatalf("login error %v, token issued %v", err, token != "")
 	}
+
 	signErr = errors.New("signing failed")
-	if _, err := svc.Login(t.Context(), "editor", "password"); !errors.Is(err, ErrIssueToken) {
+	if _, err := service.Login(t.Context(), "editor", "password"); !errors.Is(err, ErrIssueToken) {
 		t.Errorf("signing error = %v", err)
 	}
 }
 
 func TestRolePriority(t *testing.T) {
-	svc := New(memoryUsers{}, testPasswords{}, testSessions{}, "service-key")
-	for _, tc := range []struct {
+	service := New(memoryUsers{}, testPasswords{}, testSessions{}, "service-key")
+	tests := []struct {
 		token, key string
 		want       Role
 	}{
-		{"", "", Anonymous}, {"", "service-key", Parser}, {"session", "", Administrator},
-		{"session", "service-key", Administrator}, {"expired", "", Anonymous}, {"expired", "service-key", Parser},
-	} {
-		if got := svc.Identify(tc.token, tc.key); got != tc.want {
+		{want: Anonymous},
+		{key: "service-key", want: Parser},
+		{token: "session", want: Administrator},
+		{token: "session", key: "service-key", want: Administrator},
+		{token: "expired", want: Anonymous},
+		{token: "expired", key: "service-key", want: Parser},
+	}
+
+	for _, tc := range tests {
+		if got := service.Identify(tc.token, tc.key); got != tc.want {
 			t.Errorf("role = %d, want %d", got, tc.want)
 		}
 	}
