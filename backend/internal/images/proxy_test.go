@@ -3,6 +3,7 @@ package images
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/png"
 	"io"
@@ -70,6 +71,50 @@ func TestImageSourceResponses(t *testing.T) {
 			p.serve(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url=https://news.example/article", nil))
 			if w.Code != tc.want {
 				t.Errorf("status = %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestModernImageFormats(t *testing.T) {
+	// A 16x16 blue still encoded locally with FFmpeg's AV1 encoder.
+	const sample = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAkAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAQAAAAEAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAsbWRhdAoKAgAABUz/xq+QBDIWEACXgBBAggAAEABcExrLaBSWGrEdoA=="
+	avif, err := base64.StdEncoding.DecodeString(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var icon bytes.Buffer
+	if err := png.Encode(&icon, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		header, want string
+		data         []byte
+	}{
+		{"image/avif", "image/avif", avif},
+		{"image/svg+xml; charset=utf-8", "image/svg+xml", []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>`)},
+		{"image/x-png", "image/png", icon.Bytes()},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			p := proxy{
+				knownSource: func(context.Context, *url.URL) (bool, error) { return true, nil },
+				client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {tc.header}}, Body: io.NopCloser(bytes.NewReader(tc.data))}, nil
+				})},
+			}
+			w := httptest.NewRecorder()
+			p.serve(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url=https://news.example/photo", nil))
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != tc.want || !bytes.Equal(w.Body.Bytes(), tc.data) {
+				t.Fatalf("unexpected status or response for %s: %d", tc.want, w.Code)
+			}
+			if w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Cache-Control") != "max-age=86400, public" {
+				t.Fatal("missing image response headers")
+			}
+			if tc.want == "image/svg+xml" {
+				policy := w.Header().Get("Content-Security-Policy")
+				if !strings.Contains(policy, "sandbox") || !strings.Contains(policy, "default-src 'none'") {
+					t.Fatalf("missing SVG content policy: %s", policy)
+				}
 			}
 		})
 	}
