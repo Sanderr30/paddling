@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanderr30/paddling/backend/internal/auth"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -28,7 +27,7 @@ func TestFrontendAndAPIPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	access, err := auth.New(nil, "test-service-key", strings.Repeat("x", 32))
+	access, err := newAuth(nil, "test-service-key", strings.Repeat("x", 32))
 	if err != nil {
 		t.Fatal(err)
 	}

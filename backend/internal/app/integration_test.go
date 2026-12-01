@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanderr30/paddling/backend/internal/auth"
+	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -124,7 +124,8 @@ func contractID(t *testing.T, record contractObject) string {
 func TestPostgresHTTPContract(t *testing.T) {
 	db := contractDatabase(t)
 	const key = "test-parser-key"
-	access, err := auth.New(db, key, strings.Repeat("x", 32))
+	queries := sqlc.New(db)
+	access, err := newAuth(queries, key, strings.Repeat("x", 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestPostgresHTTPContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer static.Close()
-	h := newHandler(db, access, static)
+	h := newHandler(queries, access, static)
 	call := func(method, path string, headers http.Header, payload any, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		return contractRequest(t, h, method, path, headers, payload, status)
