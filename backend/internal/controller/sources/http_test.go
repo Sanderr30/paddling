@@ -117,16 +117,26 @@ func TestSourceContract(t *testing.T) {
 }
 
 func TestInvalidRequests(t *testing.T) {
-	for _, req := range []struct{ method, path, body string }{
-		{"POST", "/api/sources", "{"},
-		{"POST", "/api/sources", `{"name":"Name","slug":"feed"}`},
-		{"PUT", "/api/sources/7d63ae68-ef56-42bd-a2cd-b4c876f3e46a", `{"name":"Name"}`},
-		{"POST", "/api/sources/not-a-uuid/activate", ""},
+	const path = "/api/sources"
+	const item = path + "/7d63ae68-ef56-42bd-a2cd-b4c876f3e46a"
+	for _, req := range []struct{ method, path, body, message string }{
+		{"POST", path, "{", "Некорректное тело запроса"},
+		{"POST", path, `{"name":"Name","slug":"feed"}`, "baseUrl: Поле 'baseUrl' не может быть пустым"},
+		{"PUT", item, `{"name":"Name"}`, "baseUrl: Поле 'baseUrl' не может быть пустым"},
+		{"POST", path, `{}`, "name: Поле 'name' не может быть пустым; slug: Поле 'slug' не может быть пустым; baseUrl: Поле 'baseUrl' не может быть пустым"},
+		{"PUT", item, `{}`, "name: Поле 'name' не может быть пустым; baseUrl: Поле 'baseUrl' не может быть пустым"},
+		{"POST", path, `{"name":"Name","slug":"bad_slug","baseUrl":"bad-url"}`, "Невалидный slug: 'bad_slug'"},
+		{"PUT", item, `{"name":"Name","baseUrl":"bad-url"}`, "Невалидный URL: 'bad-url'"},
+		{"POST", path + "/not-a-uuid/activate", "", "Некорректный идентификатор источника"},
 	} {
 		s := &stubStore{}
 		w := serve(s, req.method, req.path, req.body, true)
 		if w.Code != 400 || s.called != "" {
 			t.Fatalf("%s %s: %d / %q", req.method, req.path, w.Code, s.called)
+		}
+		var payload map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || len(payload) != 2 || payload["message"] != req.message || payload["time"] == "" {
+			t.Fatalf("%s %s: %s", req.method, req.path, w.Body.String())
 		}
 	}
 }
