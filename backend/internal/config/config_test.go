@@ -45,7 +45,9 @@ func TestDefaults(t *testing.T) {
 	}
 	want := Config{
 		DatabaseURL:   "postgres://paddling:change-me@localhost:5432/paddling",
-		ListenAddress: "127.0.0.1:8081", StaticDir: "../app/src/main/resources/static", AdminUsername: "admin",
+		ListenAddress: "127.0.0.1:8081",
+		StaticDir:     "../web/dist",
+		AdminUsername: "admin",
 	}
 	if cfg != want {
 		t.Fatal("default configuration does not match the application contract")
