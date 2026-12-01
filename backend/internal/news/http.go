@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
 	"github.com/google/uuid"
@@ -118,12 +116,6 @@ func queryInt(value string, fallback int) (int, error) {
 	return int(v), err
 }
 
-func validURL(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")) &&
-		u.Hostname() != "" && strings.IndexFunc(s, unicode.IsSpace) == -1 && !strings.ContainsAny(s, "\\<>\"{}|`^")
-}
-
 func (v editable) validation() []string {
 	var failures []string
 	if strings.TrimSpace(v.Title) == "" {
@@ -135,7 +127,7 @@ func (v editable) validation() []string {
 	case !validCategory(v.Category):
 		failures = append(failures, "Некорректная категория новости")
 	}
-	if v.ImageURL != nil && !validURL(*v.ImageURL) {
+	if v.ImageURL != nil && !httpapi.ValidURL(*v.ImageURL) {
 		failures = append(failures, fmt.Sprintf("Невалидный URL: '%s'", *v.ImageURL))
 	}
 	return failures
@@ -150,7 +142,7 @@ func (h handler) ingest(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.TrimSpace(v.URL) == "":
 		failures = append(failures, "url: Поле 'url' не может быть пустым")
-	case !validURL(v.URL):
+	case !httpapi.ValidURL(v.URL):
 		failures = append(failures, fmt.Sprintf("Невалидный URL: '%s'", v.URL))
 	}
 	if v.SourceID == nil {

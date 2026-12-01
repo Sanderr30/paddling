@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -107,7 +105,6 @@ func readID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 }
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-var hostPattern = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.?$`)
 
 func readInput(w http.ResponseWriter, r *http.Request, create bool) (input, bool) {
 	var in input
@@ -150,25 +147,10 @@ func (in input) validate(create bool) string {
 	if create && !slugPattern.MatchString(in.Slug) {
 		return fmt.Sprintf("Невалидный slug: '%s'", in.Slug)
 	}
-	if !validURL(in.BaseURL) {
+	if !httpapi.ValidURL(in.BaseURL) {
 		return fmt.Sprintf("Невалидный URL: '%s'", in.BaseURL)
 	}
 	return ""
-}
-
-func validURL(raw string) bool {
-	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
-		return false
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || strings.ContainsAny(raw, " <>\"{}|\\^`") {
-		return false
-	}
-	host := parsed.Hostname()
-	if strings.HasPrefix(parsed.Host, "[") {
-		return strings.Contains(host, ":") && net.ParseIP(host) != nil
-	}
-	return hostPattern.MatchString(host)
 }
 
 var (
