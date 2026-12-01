@@ -26,10 +26,7 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=settings.backend_base_url,
         timeout=settings.parser_request_timeout,
-        # X-Api-Key нужен только для POST /api/news (см. ApiKeyAuthFilter на
-        # Java-стороне) — но GET /api/sources публичный и лишний заголовок
-        # там просто игнорируется, так что проще слать его всегда одним
-        # общим клиентом, чем заводить два варианта.
+        # Сервер проверяет ключ при импорте. Список активных источников доступен публично.
         headers={"User-Agent": settings.parser_user_agent, "X-Api-Key": settings.backend_api_key},
     )
 
@@ -50,9 +47,7 @@ async def list_active_sources() -> list[BackendSource]:
 
 
 async def ingest_news(item: RawNewsItem, source_id: UUID) -> None:
-    """POST /api/news — бэкенд сам делает дедуп по url (см.
-    NewsService.saveParsedNews на Java-стороне), так что повторные вызовы
-    для уже виденной новости безопасны и идемпотентны по факту."""
+    """Отправить новость. При повторном импорте сервер находит существующую запись по URL."""
     payload = {
         "title": item.title,
         "url": item.url,

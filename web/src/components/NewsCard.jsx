@@ -25,7 +25,7 @@ export function NewsCard({ news, actions }) {
         // теперь на HTTPS: браузер блокирует/апгрейдит http-картинки на
         // https-странице (mixed content), апгрейд на источник без HTTPS
         // проваливается. Бэкенд сам сходит за картинкой и отдаёт её через
-        // наш HTTPS (см. ImageProxyService, проверяет хост по источникам).
+        // наш HTTPS после проверки хоста по списку источников.
         <img
           src={`/api/images/proxy?url=${encodeURIComponent(news.imageUrl)}`}
           alt=""

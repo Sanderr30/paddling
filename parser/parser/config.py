@@ -12,12 +12,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 class ParserSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_REPO_ROOT / ".env", extra="ignore")
 
-    # Java-бэкенд (app/, Spring Boot). Парсер больше не ходит в Postgres
-    # напрямую — только через HTTP API (GET /api/sources, POST /api/news).
+    # Адрес HTTP API, из которого парсер получает список источников.
     backend_base_url: str = "http://localhost:8081"
-    # Общий секрет для POST /api/news (см. app/.../security/ApiKeyAuthFilter).
-    # "change-me" совпадает с дефолтом app.security.api-key в application.yml
-    # — для локальной разработки достаточно без дополнительной настройки.
+    # Значение должно совпадать с API_KEY сервера для POST /api/news.
     backend_api_key: str = "change-me"
     parser_request_timeout: float = 15.0
     parser_user_agent: str = "PaddlingBot/1.0"

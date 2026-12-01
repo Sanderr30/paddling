@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { CATEGORY_LABELS } from '../../constants/categories.js'
 
-// Правит title/category/summary/imageUrl — ровно то, что принимает
-// PUT /api/news/{id} (см. app/README.md). url/publishedAt/sourceId не
-// редактируются нигде, в т.ч. здесь — форма их и не показывает.
+// PUT /api/news/{id} принимает title, category, summary и imageUrl.
 export function EditNewsForm({ news, onSave, onCancel }) {
   const [title, setTitle] = useState(news.title)
   const [category, setCategory] = useState(news.category)
@@ -17,9 +15,7 @@ export function EditNewsForm({ news, onSave, onCancel }) {
     setSubmitting(true)
     setError(null)
     try {
-      // category у нас в JSON приходит строчными ("gear"), бэкенд же
-      // ждёт Enum.name() ("GEAR") — тот же toUpperCase(), что и в
-      // newsApi.js для query-параметра фильтра.
+      // В ответе API категория строчная, а для записи нужна верхним регистром.
       await onSave({ title, category: category.toUpperCase(), summary, imageUrl: imageUrl || null })
     } catch (err) {
       setError(err.message)

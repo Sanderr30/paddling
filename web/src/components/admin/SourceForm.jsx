@@ -1,10 +1,6 @@
 import { useState } from 'react'
 
-// Одна форма на создание и редактирование — поля почти совпадают,
-// includeSlug различает случаи: slug задаётся только при создании
-// (POST /api/sources), при редактировании (PUT /api/sources/{id}) не
-// участвует вообще — он скорее идентификатор источника, чем изменяемая
-// характеристика (см. app/README.md).
+// Slug связывает запись с обработчиком парсера и задаётся только при создании источника.
 export function SourceForm({ initialValues, includeSlug, onSubmit, onCancel }) {
   const [name, setName] = useState(initialValues?.name ?? '')
   const [slug, setSlug] = useState(initialValues?.slug ?? '')

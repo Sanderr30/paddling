@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchPublishedNews } from '../api/newsApi.js'
 
-// Размер страницы — тот же дефолт, что и на бэкенде (NewsController), но
-// здесь передаём его явно, не полагаемся на дефолт: нужно контролировать
-// offset для "Загрузить ещё" (offset обязан быть кратен limit —
-// PageRequest.of(offset/limit, limit), см. NewsRepositoryAdapter).
+// Следующую страницу запрашиваем со смещением на число уже полученных новостей.
 const PAGE_SIZE = 20
 
 // category === null -> без фильтра. Перезапрашивает первую страницу при
@@ -46,8 +43,7 @@ export function useNews(category) {
   }, [category])
 
   // items.length всегда кратен PAGE_SIZE в момент вызова — hasMore
-  // выставляется в true только когда предыдущая страница была полной,
-  // так что offset здесь всегда валиден для PageRequest на бэке.
+  // выставляется в true только когда предыдущая страница была полной.
   const loadMore = useCallback(() => {
     setLoadingMore(true)
     setError(null)

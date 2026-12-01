@@ -95,10 +95,7 @@ def _parse_html(html: str) -> list[RawNewsItem]:
     return items
 
 
-# Без общей абстрактной базы (была INewsSource из app/, теперь удалённого
-# Python-ядра) — источник у нас пока один, заводить интерфейс ради одной
-# реализации смысла нет. Единственное общее требование — async
-# fetch_latest() -> list[RawNewsItem], закреплено соглашением в main.py.
+# Парсер вызывает fetch_latest() у обработчика, зарегистрированного по slug в main.py.
 class RusRaftFedNewsSource:
     async def fetch_latest(self) -> list[RawNewsItem]:
         async with build_http_client() as client:
