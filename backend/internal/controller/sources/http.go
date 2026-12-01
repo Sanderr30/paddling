@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -23,9 +24,16 @@ func toResponse(s entity.Source) response {
 	return response{ID: s.ID, Name: s.Name, Slug: s.Slug, BaseURL: s.BaseURL, Active: s.Active}
 }
 
-type handler struct{ service *sourceusecase.Service }
+type sourceService interface {
+	List(ctx context.Context, activeOnly bool) ([]entity.Source, error)
+	Create(ctx context.Context, name, slug, baseURL string) (entity.Source, error)
+	Update(ctx context.Context, id uuid.UUID, name, baseURL string) (entity.Source, error)
+	SetActive(ctx context.Context, id uuid.UUID, active bool) (entity.Source, error)
+}
 
-func Register(mux *http.ServeMux, service *sourceusecase.Service, admin httpapi.Guard) {
+type handler struct{ service sourceService }
+
+func Register(mux *http.ServeMux, service sourceService, admin httpapi.Guard) {
 	h := handler{service}
 	mux.HandleFunc("GET /api/sources", h.list(true))
 	mux.HandleFunc("GET /api/sources/all", admin(h.list(false)))
