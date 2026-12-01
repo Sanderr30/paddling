@@ -65,14 +65,19 @@ func (p postgres) Ingest(ctx context.Context, v incoming) (item, error) {
 }
 
 func (p postgres) Update(ctx context.Context, id uuid.UUID, v editable) (item, error) {
-	const update = `UPDATE news SET title = $2, category = $3::text::news_category, summary = $4, image_url = $5
+	const update = `UPDATE news SET title = $2::varchar, category = $3::text::news_category, summary = $4::text, image_url = $5::varchar,
+		updated_at = CASE WHEN (title, category, summary, image_url)
+			IS DISTINCT FROM ($2::varchar, $3::text::news_category, $4::text, $5::varchar)
+			THEN clock_timestamp() ELSE updated_at END
 		WHERE id = $1 RETURNING ` + columns
 	return scanExisting(p.pool.QueryRow(ctx, update, id, v.Title, v.Category, v.Summary, v.ImageURL), id)
 }
 
 func (p postgres) SetPublished(ctx context.Context, id uuid.UUID, value bool) (item, error) {
-	return scanExisting(p.pool.QueryRow(ctx,
-		"UPDATE news SET is_published = $2 WHERE id = $1 RETURNING "+columns, id, value), id)
+	const update = `UPDATE news SET is_published = $2,
+		updated_at = CASE WHEN is_published <> $2 THEN clock_timestamp() ELSE updated_at END
+		WHERE id = $1 RETURNING ` + columns
+	return scanExisting(p.pool.QueryRow(ctx, update, id, value), id)
 }
 
 func scanExisting(row pgx.Row, id uuid.UUID) (item, error) {
