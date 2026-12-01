@@ -20,7 +20,7 @@ go test ./...
 
 ## Локальный запуск в Docker
 
-Из корня репозитория запустите PostgreSQL, миграции и приложение одной командой. Для сборки нужен Docker Compose с BuildKit и поддержкой дополнительных контекстов сборки (Compose 2.17+).
+Из корня репозитория запустите PostgreSQL, миграции и приложение через Docker Compose с BuildKit.
 
 ```sh
 docker compose up --build -d
