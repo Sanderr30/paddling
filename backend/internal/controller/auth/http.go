@@ -15,9 +15,13 @@ type authService interface {
 	Identify(token, apiKey string) usecase.Role
 }
 
-type Controller struct{ service authService }
+type Controller struct {
+	service authService
+}
 
-func New(service authService) *Controller { return &Controller{service: service} }
+func New(service authService) *Controller {
+	return &Controller{service: service}
+}
 
 func (c *Controller) Login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -27,6 +31,7 @@ func (c *Controller) Login(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &req) {
 		return
 	}
+
 	var messages []string
 	if strings.TrimSpace(req.Username) == "" {
 		messages = append(messages, "username: Поле 'username' не может быть пустым")
@@ -38,10 +43,14 @@ func (c *Controller) Login(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, strings.Join(messages, "; "))
 		return
 	}
+
 	token, err := c.service.Login(r.Context(), req.Username, req.Password)
-	switch {
-	case err == nil:
+	if err == nil {
 		httpapi.JSON(w, http.StatusOK, map[string]string{"token": token})
+		return
+	}
+
+	switch {
 	case errors.Is(err, usecase.ErrInvalidCredentials):
 		httpapi.Error(w, http.StatusUnauthorized, "Неверный логин или пароль")
 	case errors.Is(err, usecase.ErrIssueToken):
@@ -57,7 +66,9 @@ func (c *Controller) guard(required usecase.Role, next http.HandlerFunc) http.Ha
 		if !hasBearer {
 			token = ""
 		}
-		switch c.service.Identify(token, r.Header.Get("X-Api-Key")) {
+
+		role := c.service.Identify(token, r.Header.Get("X-Api-Key"))
+		switch role {
 		case required:
 			next(w, r)
 		case usecase.Anonymous:
