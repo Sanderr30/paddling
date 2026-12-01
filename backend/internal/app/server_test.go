@@ -15,48 +15,62 @@ func TestFrontendAndAPIPaths(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "assets"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"index.html": "<html>Reader</html>", "assets/main.js": "console.log('reader')", "logo.txt": "Paddling"} {
+
+	files := map[string]string{
+		"index.html":     "<html>Reader</html>",
+		"assets/main.js": "console.log('reader')",
+		"logo.txt":       "Paddling",
+	}
+	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
+
 	access, err := newAuth(nil, "test-service-key", strings.Repeat("x", 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newHandler(nil, access, root)
-	for _, tc := range []struct {
+	handler := newHandler(nil, access, root)
+
+	tests := []struct {
 		method, path string
 		status       int
 		expected     string
 	}{
-		{"GET", "/", 200, "<html>Reader</html>"},
-		{"GET", "/admin", 200, "<html>Reader</html>"},
-		{"GET", "/index.html", 200, "<html>Reader</html>"},
-		{"GET", "/assets/main.js", 200, "console.log"},
-		{"GET", "/logo.txt", 200, "Paddling"},
-		{"HEAD", "/assets/main.js", 200, ""},
-		{"GET", "/assets", 404, ""},
-		{"GET", "/assets/", 404, ""},
-		{"GET", "/missing", 404, ""},
-		{"GET", "/api/missing", 404, ""},
-		{"GET", "/api/news/all", 401, "message"},
-		{"POST", "/api/news", 401, "message"},
-		{"GET", "/api/auth/login", 405, ""},
-		{"POST", "/login.html", 405, ""},
-	} {
-		t.Run(tc.method+tc.path, func(t *testing.T) {
+		{method: http.MethodGet, path: "/", status: http.StatusOK, expected: "<html>Reader</html>"},
+		{method: http.MethodGet, path: "/admin", status: http.StatusOK, expected: "<html>Reader</html>"},
+		{method: http.MethodGet, path: "/index.html", status: http.StatusOK, expected: "<html>Reader</html>"},
+		{method: http.MethodGet, path: "/assets/main.js", status: http.StatusOK, expected: "console.log"},
+		{method: http.MethodGet, path: "/logo.txt", status: http.StatusOK, expected: "Paddling"},
+		{method: http.MethodHead, path: "/assets/main.js", status: http.StatusOK},
+		{method: http.MethodGet, path: "/assets", status: http.StatusNotFound},
+		{method: http.MethodGet, path: "/assets/", status: http.StatusNotFound},
+		{method: http.MethodGet, path: "/missing", status: http.StatusNotFound},
+		{method: http.MethodGet, path: "/api/missing", status: http.StatusNotFound},
+		{method: http.MethodGet, path: "/api/news/all", status: http.StatusUnauthorized, expected: "message"},
+		{method: http.MethodPost, path: "/api/news", status: http.StatusUnauthorized, expected: "message"},
+		{method: http.MethodGet, path: "/api/auth/login", status: http.StatusMethodNotAllowed},
+		{method: http.MethodPost, path: "/login.html", status: http.StatusMethodNotAllowed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+tt.path, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
-			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.expected) {
+			request := httptest.NewRequest(tt.method, tt.path, nil)
+
+			handler.ServeHTTP(w, request)
+
+			if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.expected) {
 				t.Fatalf("status/body: got %d %q", w.Code, w.Body.String())
 			}
-			if tc.method == http.MethodHead && w.Body.Len() != 0 {
+			if tt.method == http.MethodHead && w.Body.Len() != 0 {
 				t.Fatal("HEAD returned a body")
 			}
 		})
@@ -74,13 +88,15 @@ func TestStartupRequiresCredentials(t *testing.T) {
 }
 
 func TestAuthConfigurationErrors(t *testing.T) {
-	for _, tc := range []struct{ apiKey, secret, want string }{
-		{"", "", "API_KEY must be configured"},
-		{"service-key", strings.Repeat("x", 31), "JWT_SECRET must be at least 32 bytes"},
-	} {
-		_, err := newAuth(nil, tc.apiKey, tc.secret)
-		if err == nil || err.Error() != tc.want {
-			t.Errorf("configuration error = %v, want %q", err, tc.want)
+	tests := []struct{ apiKey, secret, want string }{
+		{want: "API_KEY must be configured"},
+		{apiKey: "service-key", secret: strings.Repeat("x", 31), want: "JWT_SECRET must be at least 32 bytes"},
+	}
+
+	for _, tt := range tests {
+		_, err := newAuth(nil, tt.apiKey, tt.secret)
+		if err == nil || err.Error() != tt.want {
+			t.Errorf("configuration error = %v, want %q", err, tt.want)
 		}
 	}
 }
