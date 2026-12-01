@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,9 +10,15 @@ import (
 	usecase "github.com/Sanderr30/paddling/backend/internal/usecase/auth"
 )
 
-type Controller struct{ service *usecase.Service }
+type authService interface {
+	Login(context.Context, string, string) (string, error)
+	Identify(token, apiKey string) usecase.Role
+}
 
-func New(service *usecase.Service) *Controller { return &Controller{service: service} }
+type Controller struct{ service authService }
+
+func New(service authService) *Controller { return &Controller{service: service} }
+
 func (c *Controller) Login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
@@ -43,6 +50,7 @@ func (c *Controller) Login(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "Не удалось проверить учётные данные")
 	}
 }
+
 func (c *Controller) guard(required usecase.Role, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, hasBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -63,6 +71,7 @@ func (c *Controller) guard(required usecase.Role, next http.HandlerFunc) http.Ha
 func (c *Controller) Admin(next http.HandlerFunc) http.HandlerFunc {
 	return c.guard(usecase.Administrator, next)
 }
+
 func (c *Controller) Service(next http.HandlerFunc) http.HandlerFunc {
 	return c.guard(usecase.Parser, next)
 }
