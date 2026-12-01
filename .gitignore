@@ -27,7 +27,7 @@ htmlcov/
 
 # --- База данных / бэкапы ---
 *.sql
-!app/src/main/resources/db/changelog/**/*.sql
+!backend/db/changelog/*.sql
 !backend/internal/repository/queries/*.sql
 *.dump
 /deploy/backups/
@@ -38,11 +38,5 @@ htmlcov/
 .DS_Store
 *.dbdiagram  # состояние холста расширения dbdiagram для VS Code, не часть схемы
 
-# --- Frontend (если появится сборка Tailwind/Node) ---
+# --- Frontend ---
 node_modules/
-app/app/presentation/web/static/css/*.min.css
-
-# --- Java / Gradle (app-java/ — экспериментальный порт бэкенда) ---
-# build/ уже покрыт правилом выше; .gradle/ — локальный кэш проекта (не глобальный ~/.gradle)
-.gradle/
-*.class
