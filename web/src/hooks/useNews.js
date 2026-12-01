@@ -43,8 +43,7 @@ export function useNews(category) {
   }, [category])
 
   // items.length всегда кратен PAGE_SIZE в момент вызова — hasMore
-  // выставляется в true только когда предыдущая страница была полной,
-  // так что offset здесь всегда валиден для PageRequest на бэке.
+  // выставляется в true только когда предыдущая страница была полной.
   const loadMore = useCallback(() => {
     setLoadingMore(true)
     setError(null)
