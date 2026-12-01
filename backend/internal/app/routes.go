@@ -27,17 +27,22 @@ func newAuth(queries *sqlc.Queries, apiKey, jwtSecret string) (*authusecase.Serv
 	if apiKey == "" {
 		return nil, errors.New("API_KEY must be configured")
 	}
+
 	sessions, err := authadapter.NewJWT(jwtSecret)
 	if err != nil {
 		return nil, fmt.Errorf("JWT_SECRET %w", err)
 	}
-	return authusecase.New(authrepo.New(queries), authadapter.BCrypt{}, sessions, apiKey), nil
+
+	users := authrepo.New(queries)
+	return authusecase.New(users, authadapter.BCrypt{}, sessions, apiKey), nil
 }
 
 func newHandler(queries *sqlc.Queries, access *authusecase.Service, static *os.Root) http.Handler {
 	auth := authcontroller.New(access)
-	news := newsusecase.New(newsrepo.New(queries))
+	newsRepo := newsrepo.New(queries)
 	sourceRepo := sourcesrepo.New(queries)
+
+	news := newsusecase.New(newsRepo)
 	sources := sourcesusecase.New(sourceRepo)
 	images := imagesusecase.New(sourceRepo.ListBaseURLs, imagesadapter.New())
 
@@ -51,5 +56,6 @@ func newHandler(queries *sqlc.Queries, access *authusecase.Service, static *os.R
 	root.Handle("/api/", api)
 	root.Handle("/api", api)
 	root.Handle("/", frontend.Handler(static))
+
 	return root
 }
