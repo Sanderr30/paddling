@@ -6,9 +6,7 @@ from enum import Enum
 
 
 class NewsCategory(str, Enum):
-    """Совпадает по именам с Java `NewsCategory` (Enum.name()) — это то,
-    что реально уходит в JSON при POST /api/news (см.
-    NewsIngestRequest на Java-стороне)."""
+    """Категории в JSON для POST /api/news."""
 
     COMPETITIONS = "COMPETITIONS"
     GEAR = "GEAR"
@@ -19,9 +17,7 @@ class NewsCategory(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class RawNewsItem:
-    """То, что парсер извлёк со страницы источника, ещё без sourceId —
-    его парсер знает только после GET /api/sources. Раньше это был
-    объект в app/ (Python), теперь — только DTO для похода по HTTP."""
+    """Материал со страницы источника. Клиент добавляет sourceId при отправке."""
 
     title: str
     url: str
