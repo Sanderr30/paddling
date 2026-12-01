@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/Sanderr30/paddling/backend/internal/entity"
 	sourceusecase "github.com/Sanderr30/paddling/backend/internal/usecase/sources"
-	"github.com/google/uuid"
 )
 
 type input struct{ Name, Slug, BaseURL string }
@@ -29,14 +31,17 @@ func (s *stubStore) List(_ context.Context, activeOnly bool) ([]entity.Source, e
 	s.called, s.flag = "list", activeOnly
 	return []entity.Source{s.result}, s.err
 }
+
 func (s *stubStore) Create(_ context.Context, name, slug, baseURL string) (entity.Source, error) {
-	s.called, s.in = "create", input{name, slug, baseURL}
+	s.called, s.in = "create", input{Name: name, Slug: slug, BaseURL: baseURL}
 	return s.result, s.err
 }
+
 func (s *stubStore) Update(_ context.Context, id uuid.UUID, name, baseURL string) (entity.Source, error) {
-	s.called, s.id, s.in = "update", id, input{name, "", baseURL}
+	s.called, s.id, s.in = "update", id, input{Name: name, BaseURL: baseURL}
 	return s.result, s.err
 }
+
 func (s *stubStore) SetActive(_ context.Context, id uuid.UUID, active bool) (entity.Source, error) {
 	s.called, s.id, s.flag = "toggle", id, active
 	return s.result, s.err
@@ -60,47 +65,67 @@ func serve(s *stubStore, method, path, body string, authenticated bool) *httptes
 
 func TestSourceContract(t *testing.T) {
 	id := uuid.MustParse("86156ddc-f60a-43c6-bbf7-f76a67b60a8d")
-	item := entity.Source{ID: id, Name: "Новости", Slug: "news-42", BaseURL: "https://news.example", Active: true}
-	wantBody := input{item.Name, item.Slug, item.BaseURL}
+	item := entity.Source{
+		ID:      id,
+		Name:    "Новости",
+		Slug:    "news-42",
+		BaseURL: "https://news.example",
+		Active:  true,
+	}
+	wantBody := input{Name: item.Name, Slug: item.Slug, BaseURL: item.BaseURL}
+	wantResponse := map[string]any{
+		"id":      id.String(),
+		"name":    item.Name,
+		"slug":    item.Slug,
+		"baseUrl": item.BaseURL,
+		"active":  item.Active,
+	}
 	body := `{"name":"Новости","slug":"news-42","baseUrl":"https://news.example"}`
 	base := "/api/sources"
 	object := base + "/" + id.String()
-	for _, tc := range []struct {
-		method, path, called string
-		status               int
-		auth, flag           bool
-		wantID               uuid.UUID
+
+	tests := []struct {
+		method, path string
+		auth         bool
+		status       int
+		called       string
+		flag         bool
+		wantID       uuid.UUID
 	}{
-		{"GET", base, "list", 200, false, true, uuid.Nil},
-		{"GET", base + "/all", "list", 200, true, false, uuid.Nil},
-		{"POST", base, "create", 201, true, false, uuid.Nil},
-		{"PUT", object, "update", 200, true, false, id},
-		{"POST", object + "/activate", "toggle", 200, true, true, id},
-		{"POST", object + "/deactivate", "toggle", 200, true, false, id},
-	} {
-		t.Run(tc.method+tc.path, func(t *testing.T) {
+		{method: "GET", path: base, status: 200, called: "list", flag: true},
+		{method: "GET", path: base + "/all", auth: true, status: 200, called: "list"},
+		{method: "POST", path: base, auth: true, status: 201, called: "create"},
+		{method: "PUT", path: object, auth: true, status: 200, called: "update", wantID: id},
+		{method: "POST", path: object + "/activate", auth: true, status: 200, called: "toggle", flag: true, wantID: id},
+		{method: "POST", path: object + "/deactivate", auth: true, status: 200, called: "toggle", wantID: id},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method+tt.path, func(t *testing.T) {
 			s := &stubStore{result: item}
-			if tc.auth {
-				w := serve(s, tc.method, tc.path, body, false)
+			if tt.auth {
+				w := serve(s, tt.method, tt.path, body, false)
 				if w.Code != http.StatusUnauthorized || s.called != "" {
 					t.Fatal("admin guard failed")
 				}
 			}
-			w := serve(s, tc.method, tc.path, body, tc.auth)
-			if w.Code != tc.status || s.called != tc.called || s.flag != tc.flag || s.id != tc.wantID {
+
+			w := serve(s, tt.method, tt.path, body, tt.auth)
+			if w.Code != tt.status || s.called != tt.called || s.flag != tt.flag || s.id != tt.wantID {
 				t.Fatalf("status %d, call %+v", w.Code, s)
 			}
-			if tc.called == "create" || tc.called == "update" {
+			if tt.called == "create" || tt.called == "update" {
 				expected := wantBody
-				if tc.called == "update" {
+				if tt.called == "update" {
 					expected.Slug = ""
 				}
 				if s.in != expected {
 					t.Fatalf("body %+v", s.in)
 				}
 			}
+
 			var received map[string]any
-			if tc.called == "list" {
+			if tt.called == "list" {
 				var list []map[string]any
 				if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list) != 1 {
 					t.Fatal(w.Body.String())
@@ -109,8 +134,9 @@ func TestSourceContract(t *testing.T) {
 			} else if err := json.Unmarshal(w.Body.Bytes(), &received); err != nil {
 				t.Fatal(err)
 			}
-			if len(received) != 5 || received["id"] != id.String() || received["name"] != item.Name || received["slug"] != item.Slug || received["baseUrl"] != item.BaseURL || received["active"] != item.Active {
-				t.Fatal(received)
+
+			if !reflect.DeepEqual(received, wantResponse) {
+				t.Fatalf("source response = %v, want %v", received, wantResponse)
 			}
 		})
 	}
@@ -119,7 +145,8 @@ func TestSourceContract(t *testing.T) {
 func TestInvalidRequests(t *testing.T) {
 	const path = "/api/sources"
 	const item = path + "/7d63ae68-ef56-42bd-a2cd-b4c876f3e46a"
-	for _, req := range []struct{ method, path, body, message string }{
+
+	tests := []struct{ method, path, body, message string }{
 		{"POST", path, "{", "Некорректное тело запроса"},
 		{"POST", path, `{"name":"Name","slug":"feed"}`, "baseUrl: Поле 'baseUrl' не может быть пустым"},
 		{"PUT", item, `{"name":"Name"}`, "baseUrl: Поле 'baseUrl' не может быть пустым"},
@@ -128,21 +155,23 @@ func TestInvalidRequests(t *testing.T) {
 		{"POST", path, `{"name":"Name","slug":"bad_slug","baseUrl":"bad-url"}`, "Невалидный slug: 'bad_slug'"},
 		{"PUT", item, `{"name":"Name","baseUrl":"bad-url"}`, "Невалидный URL: 'bad-url'"},
 		{"POST", path + "/not-a-uuid/activate", "", "Некорректный идентификатор источника"},
-	} {
+	}
+
+	for _, tt := range tests {
 		s := &stubStore{}
-		w := serve(s, req.method, req.path, req.body, true)
+		w := serve(s, tt.method, tt.path, tt.body, true)
 		if w.Code != 400 || s.called != "" {
-			t.Fatalf("%s %s: %d / %q", req.method, req.path, w.Code, s.called)
+			t.Fatalf("%s %s: %d / %q", tt.method, tt.path, w.Code, s.called)
 		}
 		var payload map[string]string
-		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || len(payload) != 2 || payload["message"] != req.message || payload["time"] == "" {
-			t.Fatalf("%s %s: %s", req.method, req.path, w.Body.String())
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || len(payload) != 2 || payload["message"] != tt.message || payload["time"] == "" {
+			t.Fatalf("%s %s: %s", tt.method, tt.path, w.Body.String())
 		}
 	}
 }
 
 func TestStorageFailures(t *testing.T) {
-	for _, tc := range []struct {
+	tests := []struct {
 		err    error
 		status int
 	}{
@@ -150,10 +179,12 @@ func TestStorageFailures(t *testing.T) {
 		{entity.ErrSourceURLUsed, 400},
 		{entity.ErrSourceNotFound, 404},
 		{errors.New("connection failed"), 500},
-	} {
-		w := serve(&stubStore{err: tc.err}, "PUT", "/api/sources/dac2d99c-bee3-469e-885a-4076805dded2", `{"name":"Name","baseUrl":"https://example.com"}`, true)
+	}
+
+	for _, tt := range tests {
+		w := serve(&stubStore{err: tt.err}, "PUT", "/api/sources/dac2d99c-bee3-469e-885a-4076805dded2", `{"name":"Name","baseUrl":"https://example.com"}`, true)
 		var payload map[string]string
-		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || payload["message"] == "" || payload["time"] == "" || w.Code != tc.status {
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || payload["message"] == "" || payload["time"] == "" || w.Code != tt.status {
 			t.Fatalf("%d: %s", w.Code, w.Body.String())
 		}
 	}
