@@ -60,3 +60,7 @@ func (p *Postgres) Update(ctx context.Context, id uuid.UUID, name, baseURL strin
 func (p *Postgres) SetActive(ctx context.Context, id uuid.UUID, active bool) (entity.Source, error) {
 	return result(p.queries.SetSourceActive(ctx, sqlc.SetSourceActiveParams{ID: id, IsActive: active}))
 }
+
+func (p *Postgres) ListBaseURLs(ctx context.Context) ([]string, error) {
+	return p.queries.ListSourceBaseURLs(ctx)
+}
