@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/Sanderr30/paddling/backend/internal/config"
@@ -69,30 +67,5 @@ func Run(ctx context.Context) error {
 			return fmt.Errorf("shut down HTTP server: %w", err)
 		}
 		return nil
-	}
-}
-
-func serveStatic(root *os.Root) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimPrefix(r.URL.Path, "/")
-		if name == "" || name == "admin" {
-			name = "index.html"
-		}
-		if !fs.ValidPath(name) {
-			http.NotFound(w, r)
-			return
-		}
-		f, err := root.Open(name)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		defer f.Close()
-		stat, err := f.Stat()
-		if err != nil || !stat.Mode().IsRegular() {
-			http.NotFound(w, r)
-			return
-		}
-		http.ServeContent(w, r, stat.Name(), stat.ModTime(), f)
 	}
 }
