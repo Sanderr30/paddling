@@ -1,13 +1,18 @@
 package images
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Sanderr30/paddling/backend/internal/httpapi"
 	usecase "github.com/Sanderr30/paddling/backend/internal/usecase/images"
 )
 
-func Register(mux *http.ServeMux, service *usecase.Service) {
+type imageService interface {
+	Get(context.Context, string) (usecase.Image, error)
+}
+
+func Register(mux *http.ServeMux, service imageService) {
 	mux.HandleFunc("GET /api/images/proxy", func(w http.ResponseWriter, r *http.Request) {
 		image, err := service.Get(r.Context(), r.URL.Query().Get("url"))
 		if err != nil {
