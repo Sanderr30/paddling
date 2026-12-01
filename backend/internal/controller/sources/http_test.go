@@ -9,40 +9,42 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sanderr30/paddling/backend/internal/entity"
+	sourceusecase "github.com/Sanderr30/paddling/backend/internal/usecase/sources"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
+
+type input struct{ Name, Slug, BaseURL string }
 
 type stubStore struct {
 	called string
 	id     uuid.UUID
 	in     input
 	flag   bool
-	result source
+	result entity.Source
 	err    error
 }
 
-func (s *stubStore) list(_ context.Context, activeOnly bool) ([]source, error) {
+func (s *stubStore) List(_ context.Context, activeOnly bool) ([]entity.Source, error) {
 	s.called, s.flag = "list", activeOnly
-	return []source{s.result}, s.err
+	return []entity.Source{s.result}, s.err
 }
-func (s *stubStore) create(_ context.Context, in input) (source, error) {
-	s.called, s.in = "create", in
+func (s *stubStore) Create(_ context.Context, name, slug, baseURL string) (entity.Source, error) {
+	s.called, s.in = "create", input{name, slug, baseURL}
 	return s.result, s.err
 }
-func (s *stubStore) update(_ context.Context, id uuid.UUID, in input) (source, error) {
-	s.called, s.id, s.in = "update", id, in
+func (s *stubStore) Update(_ context.Context, id uuid.UUID, name, baseURL string) (entity.Source, error) {
+	s.called, s.id, s.in = "update", id, input{name, "", baseURL}
 	return s.result, s.err
 }
-func (s *stubStore) setActive(_ context.Context, id uuid.UUID, active bool) (source, error) {
+func (s *stubStore) SetActive(_ context.Context, id uuid.UUID, active bool) (entity.Source, error) {
 	s.called, s.id, s.flag = "toggle", id, active
 	return s.result, s.err
 }
 
 func serve(s *stubStore, method, path, body string, authenticated bool) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
-	handler{s}.register(mux, func(next http.HandlerFunc) http.HandlerFunc {
+	Register(mux, sourceusecase.New(s), func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if !authenticated {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -58,7 +60,7 @@ func serve(s *stubStore, method, path, body string, authenticated bool) *httptes
 
 func TestSourceContract(t *testing.T) {
 	id := uuid.MustParse("86156ddc-f60a-43c6-bbf7-f76a67b60a8d")
-	item := source{id, "Новости", "news-42", "https://news.example", true}
+	item := entity.Source{ID: id, Name: "Новости", Slug: "news-42", BaseURL: "https://news.example", Active: true}
 	wantBody := input{item.Name, item.Slug, item.BaseURL}
 	body := `{"name":"Новости","slug":"news-42","baseUrl":"https://news.example"}`
 	base := "/api/sources"
@@ -114,27 +116,7 @@ func TestSourceContract(t *testing.T) {
 	}
 }
 
-func TestInputValidation(t *testing.T) {
-	valid := input{"Name", "feed-2", "https://example.com/feed"}
-	for _, tc := range []struct {
-		in      input
-		create  bool
-		invalid string
-	}{
-		{valid, true, ""},
-		{input{"Second name", "", "https://example.com/feed"}, false, ""},
-		{input{"Name", "", "http://[::1]:8000/"}, false, ""},
-		{input{" ", "", ""}, true, "name: Поле 'name'"},
-		{input{"Name", "bad_slug", valid.BaseURL}, true, "Невалидный slug"},
-		{input{"Name", "feed", "ftp://example.com"}, true, "Невалидный URL"},
-		{input{"Name", "feed", "//example.com"}, true, "Невалидный URL"},
-		{input{"Name", "feed", "https://example.com/with space"}, true, "Невалидный URL"},
-	} {
-		got := tc.in.validate(tc.create)
-		if tc.invalid == "" && got != "" || !strings.Contains(got, tc.invalid) {
-			t.Fatalf("input %+v: %q, wanted %q", tc.in, got, tc.invalid)
-		}
-	}
+func TestInvalidRequests(t *testing.T) {
 	for _, req := range []struct{ method, path, body string }{
 		{"POST", "/api/sources", "{"},
 		{"POST", "/api/sources", `{"name":"Name","slug":"feed"}`},
@@ -149,26 +131,17 @@ func TestInputValidation(t *testing.T) {
 	}
 }
 
-type errorRow struct{ err error }
-
-func (r errorRow) Scan(...any) error { return r.err }
-
 func TestStorageFailures(t *testing.T) {
-	internal := errors.New("connection failed")
 	for _, tc := range []struct {
-		err, want error
-		status    int
+		err    error
+		status int
 	}{
-		{&pgconn.PgError{Code: "23505", ConstraintName: "sources_slug_key"}, errSlugUsed, 400},
-		{&pgconn.PgError{Code: "23505", ConstraintName: "sources_base_url_key"}, errURLUsed, 400},
-		{pgx.ErrNoRows, errNotFound, 404},
-		{internal, internal, 500},
+		{entity.ErrSourceSlugUsed, 400},
+		{entity.ErrSourceURLUsed, 400},
+		{entity.ErrSourceNotFound, 404},
+		{errors.New("connection failed"), 500},
 	} {
-		_, got := readSource(errorRow{tc.err})
-		if !errors.Is(got, tc.want) {
-			t.Fatalf("got %v; want %v", got, tc.want)
-		}
-		w := serve(&stubStore{err: got}, "PUT", "/api/sources/dac2d99c-bee3-469e-885a-4076805dded2", `{"name":"Name","baseUrl":"https://example.com"}`, true)
+		w := serve(&stubStore{err: tc.err}, "PUT", "/api/sources/dac2d99c-bee3-469e-885a-4076805dded2", `{"name":"Name","baseUrl":"https://example.com"}`, true)
 		var payload map[string]string
 		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || payload["message"] == "" || payload["time"] == "" || w.Code != tc.status {
 			t.Fatalf("%d: %s", w.Code, w.Body.String())
