@@ -57,7 +57,7 @@ func contractDatabase(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(db.Close)
 
-	const resources = "../../../app/src/main/resources/db/changelog"
+	const resources = "../../db/changelog"
 	for _, migration := range []string{
 		"001-create-sources-and-news-tables.sql",
 		"002-seed-sources.sql",

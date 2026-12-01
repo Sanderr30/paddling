@@ -51,7 +51,7 @@ func TestPostgresNews(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	migration, err := os.ReadFile("../../../../app/src/main/resources/db/changelog/001-create-sources-and-news-tables.sql")
+	migration, err := os.ReadFile("../../../db/changelog/001-create-sources-and-news-tables.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
