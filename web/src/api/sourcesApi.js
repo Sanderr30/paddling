@@ -16,8 +16,7 @@ async function request(url, { method = 'GET', token, body } = {}) {
     throw new UnauthorizedError('Сессия истекла или недействительна')
   }
   if (!response.ok) {
-    // Тело ошибки — {message, time} от GlobalExceptionHandler — например,
-    // "Источник со slug '...' уже существует" при дубликате в createSource.
+    // При повторном slug поле message содержит причину конфликта.
     const errorBody = await response.json().catch(() => null)
     throw new Error(errorBody?.message ?? `Бэкенд ответил ${response.status}`)
   }

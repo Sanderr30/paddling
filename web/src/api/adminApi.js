@@ -16,9 +16,7 @@ async function request(url, { method = 'GET', token, body } = {}) {
     throw new UnauthorizedError('Сессия истекла или недействительна')
   }
   if (!response.ok) {
-    // Тело ошибки — {message, time} от GlobalExceptionHandler (см.
-    // app/README.md) — показываем реальное сообщение (например, при
-    // невалидной правке через updateNews), а не голый код статуса.
+    // API возвращает причину отказа в поле message.
     const errorBody = await response.json().catch(() => null)
     throw new Error(errorBody?.message ?? `Бэкенд ответил ${response.status}`)
   }
