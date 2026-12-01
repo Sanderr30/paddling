@@ -13,17 +13,23 @@ import (
 	usecase "github.com/Sanderr30/paddling/backend/internal/usecase/images"
 )
 
-type Client struct{ http *http.Client }
+type Client struct {
+	http *http.Client
+}
 
 func New() *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	transport.DialContext = dialSource
+
 	client := &http.Client{
-		Timeout:       10 * time.Second,
-		Transport:     transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:   10 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
+
 	return &Client{http: client}
 }
 
@@ -32,17 +38,20 @@ func (c *Client) Fetch(ctx context.Context, target *url.URL) (usecase.Fetched, e
 	if err != nil {
 		return usecase.Fetched{}, usecase.ErrInvalidURL
 	}
+
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return usecase.Fetched{}, usecase.ErrFetch
 	}
 	defer resp.Body.Close()
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return usecase.Fetched{}, usecase.ErrUpstreamStatus
 	}
 	if resp.ContentLength > usecase.MaxBytes {
 		return usecase.Fetched{}, usecase.ErrTooLarge
 	}
+
 	data, err := io.ReadAll(io.LimitReader(resp.Body, usecase.MaxBytes+1))
 	if err != nil {
 		return usecase.Fetched{}, usecase.ErrFetch
@@ -50,7 +59,12 @@ func (c *Client) Fetch(ctx context.Context, target *url.URL) (usecase.Fetched, e
 	if len(data) > usecase.MaxBytes {
 		return usecase.Fetched{}, usecase.ErrTooLarge
 	}
-	return usecase.Fetched{Data: data, DeclaredType: resp.Header.Get("Content-Type"), DetectedType: http.DetectContentType(data)}, nil
+
+	return usecase.Fetched{
+		Data:         data,
+		DeclaredType: resp.Header.Get("Content-Type"),
+		DetectedType: http.DetectContentType(data),
+	}, nil
 }
 
 // Dial the public IP that was checked, while letting the HTTP transport keep
