@@ -158,4 +158,24 @@ func TestPostgresNews(t *testing.T) {
 	if err != nil || len(all) != 1 || all[0].ID != saved.ID {
 		t.Fatalf("admin hidden feed: %v %v", all, err)
 	}
+	if _, err := store.Update(ctx, unknown, revision); !errors.As(err, &missing) {
+		t.Fatalf("edit missing news: %v", err)
+	}
+	if _, err := store.SetPublished(ctx, unknown, true); !errors.As(err, &missing) {
+		t.Fatalf("publish missing news: %v", err)
+	}
+
+	later := publishedAt.Add(time.Hour)
+	v.SourceID, v.PublishedAt = &source, &later
+	latest, err := store.Ingest(ctx, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for offset, want := range []uuid.UUID{latest.ID, saved.ID} {
+		page, err := store.List(ctx, entity.NewsListQuery{All: true, Limit: 1, Offset: int32(offset)})
+		if err != nil || len(page) != 1 || page[0].ID != want {
+			t.Fatalf("page %d: %+v %v", offset, page, err)
+		}
+	}
+
 }
