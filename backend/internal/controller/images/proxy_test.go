@@ -1,101 +1,78 @@
 package images
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
-	"image"
-	"image/png"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	usecase "github.com/Sanderr30/paddling/backend/internal/usecase/images"
 )
 
-type fetchFunc func(context.Context, *url.URL) (usecase.Fetched, error)
+type getFunc func(context.Context, string) (usecase.Image, error)
 
-func (f fetchFunc) Fetch(ctx context.Context, u *url.URL) (usecase.Fetched, error) {
-	return f(ctx, u)
+func (f getFunc) Get(ctx context.Context, target string) (usecase.Image, error) {
+	return f(ctx, target)
 }
 
-func imageHandler(sources []string, f fetchFunc) http.Handler {
-	mux := http.NewServeMux()
-	Register(mux, usecase.New(func(context.Context) ([]string, error) { return sources, nil }, f))
-	return mux
-}
-
-func TestImageSourceResponses(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		sources  []string
-		fetchErr error
-		want     int
-	}{
-		{"unregistered source", nil, nil, 400},
-		{"missing image", []string{"https://news.example"}, usecase.ErrUpstreamStatus, 404},
-		{"document instead of image", []string{"https://news.example"}, nil, 400},
-		{"image over limit", []string{"https://news.example"}, usecase.ErrTooLarge, 400},
+func TestProxyResponse(t *testing.T) {
+	for _, tc := range []struct{ mediaType, policy string }{
+		{"image/png", ""},
+		{"image/avif", ""},
+		{"image/svg+xml", "sandbox; default-src 'none'; style-src 'unsafe-inline'"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			handler := imageHandler(tc.sources, func(context.Context, *url.URL) (usecase.Fetched, error) {
-				if len(tc.sources) == 0 {
-					t.Fatal("unexpected source request")
+		t.Run(tc.mediaType, func(t *testing.T) {
+			const target = "https://news.example/cover?version=2"
+			const data = "article image"
+			mux := http.NewServeMux()
+			Register(mux, getFunc(func(_ context.Context, u string) (usecase.Image, error) {
+				if u != target {
+					t.Fatalf("source = %s", u)
 				}
-				return usecase.Fetched{Data: []byte("article"), DeclaredType: "text/plain", DetectedType: "text/plain"}, tc.fetchErr
-			})
+				return usecase.Image{Data: []byte(data), MediaType: tc.mediaType}, nil
+			}))
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url=https://news.example/article", nil))
-			if w.Code != tc.want {
-				t.Errorf("status = %d, want %d", w.Code, tc.want)
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url="+url.QueryEscape(target), nil))
+			if w.Code != http.StatusOK || w.Body.String() != data {
+				t.Fatalf("status %d or wrong image response", w.Code)
+			}
+			for key, want := range map[string]string{
+				"Content-Type":            tc.mediaType,
+				"Content-Security-Policy": tc.policy,
+				"Cache-Control":           "max-age=86400, public",
+				"X-Content-Type-Options":  "nosniff",
+			} {
+				if got := w.Header().Get(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
 			}
 		})
 	}
 }
 
-func TestRegisteredArticleImages(t *testing.T) {
-	// A 16x16 blue still encoded locally with FFmpeg's AV1 encoder.
-	const sample = "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAkAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAQAAAAEAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAsbWRhdAoKAgAABUz/xq+QBDIWEACXgBBAggAAEABcExrLaBSWGrEdoA=="
-	avif, err := base64.StdEncoding.DecodeString(sample)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var icon bytes.Buffer
-	if err := png.Encode(&icon, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+func TestProxyErrors(t *testing.T) {
 	for _, tc := range []struct {
-		header, want string
-		data         []byte
+		err    error
+		status int
 	}{
-		{"image/png", "image/png", icon.Bytes()},
-		{"image/avif", "image/avif", avif},
-		{"image/svg+xml; charset=utf-8", "image/svg+xml", []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>`)},
-		{"image/x-png", "image/png", icon.Bytes()},
+		{usecase.ErrInvalidURL, 400}, {usecase.ErrUnknownSource, 400}, {usecase.ErrContentType, 400}, {usecase.ErrTooLarge, 400},
+		{usecase.ErrFetch, 404}, {usecase.ErrUpstreamStatus, 404}, {usecase.ErrSourceLookup, 500},
 	} {
-		t.Run(tc.want, func(t *testing.T) {
-			target := "https://news.example/assets/picture"
-			handler := imageHandler([]string{"https://news.example"}, func(_ context.Context, u *url.URL) (usecase.Fetched, error) {
-				if u.String() != target {
-					t.Fatalf("unexpected target %s", u)
-				}
-				return usecase.Fetched{Data: tc.data, DeclaredType: tc.header, DetectedType: http.DetectContentType(tc.data)}, nil
-			})
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			mux := http.NewServeMux()
+			Register(mux, getFunc(func(context.Context, string) (usecase.Image, error) { return usecase.Image{}, tc.err }))
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url="+url.QueryEscape(target), nil))
-			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != tc.want || !bytes.Equal(w.Body.Bytes(), tc.data) {
-				t.Fatalf("unexpected status or response for %s: %d", tc.want, w.Code)
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/images/proxy?url=https://news.example/cover", nil))
+			var body struct {
+				Message string `json:"message"`
 			}
-			if w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Cache-Control") != "max-age=86400, public" {
-				t.Fatal("missing image response headers")
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
 			}
-			if tc.want == "image/svg+xml" {
-				policy := w.Header().Get("Content-Security-Policy")
-				if !strings.Contains(policy, "sandbox") || !strings.Contains(policy, "default-src 'none'") {
-					t.Fatalf("missing SVG content policy: %s", policy)
-				}
+			if w.Code != tc.status || body.Message != tc.err.Error() {
+				t.Fatalf("status %d, body %s", w.Code, w.Body.String())
 			}
 		})
 	}
