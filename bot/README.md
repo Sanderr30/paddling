@@ -1,17 +1,14 @@
-# bot — Telegram-бот
+# Telegram-бот Paddling
 
-Пакет `paddling-bot` (Aiogram 3.x). Зависит от `paddling-app` как
-workspace-зависимость (см. [pyproject.toml](pyproject.toml)) и переиспользует
-его `domain`/`application` слои — не дублирует сущности и use case'ы, а
-вызывает их напрямую (`app.application.use_cases...`).
+Пакет `paddling-bot` содержит каркас Telegram-бота на Aiogram 3.x. В точке входа пока нет запуска polling, регистрации обработчиков или запросов к API. Для будущих команд чтения ленты доступен публичный маршрут Go-сервера `GET /api/news`.
 
-| Файл / папка | Назначение |
+| Каталог | Назначение |
 |---|---|
-| [bot/main.py](bot/main.py) | Точка входа — здесь появится создание `Bot`/`Dispatcher` из aiogram, регистрация роутеров/хендлеров и запуск polling (или webhook). |
-| `bot/handlers/` | Обработчики команд и сообщений (например, `/start`, `/latest`, подписка на рассылку). |
-| `bot/keyboards/` | Inline- и reply-клавиатуры. |
-| `bot/middlewares/` | Middleware aiogram — например, DI-инъекция use case'ов из `paddling-app` в хендлеры. |
-| `bot/infrastructure/` | Если боту понадобится своя реализация какого-то порта из `app.application.interfaces` — например, `TelegramNotifier(INotifier)`. |
+| [bot/main.py](bot/main.py) | Точка входа для запуска бота. |
+| `bot/handlers/` | Обработчики команд и сообщений. |
+| `bot/keyboards/` | Клавиатуры Telegram. |
+| `bot/middlewares/` | Middleware Aiogram. |
+| `bot/infrastructure/` | Клиенты внешних сервисов. |
 | `tests/` | Тесты бота. |
 
-Общее описание архитектуры — в [../docs/architecture.md](../docs/architecture.md).
+[Архитектура Paddling](../docs/architecture.md)
