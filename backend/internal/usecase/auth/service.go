@@ -7,9 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/golang-jwt/jwt/v4"
-	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -22,30 +19,25 @@ type Repository interface {
 	CreateIfMissing(ctx context.Context, username, hash string) error
 }
 
-type Service struct {
-	users  Repository
-	apiKey []byte
-	key    []byte
-	method *jwt.SigningMethodHMAC
+type Passwords interface {
+	Hash(password string) (string, error)
+	Matches(hash, password string) bool
 }
 
-func New(store Repository, apiKey, jwtSecret string) (*Service, error) {
-	if apiKey == "" {
-		return nil, errors.New("API_KEY must be configured")
-	}
-	// JJWT selects the HMAC algorithm by the number of bytes in the UTF-8 key.
-	var method *jwt.SigningMethodHMAC
-	switch {
-	case len(jwtSecret) >= 64:
-		method = jwt.SigningMethodHS512
-	case len(jwtSecret) >= 48:
-		method = jwt.SigningMethodHS384
-	case len(jwtSecret) >= 32:
-		method = jwt.SigningMethodHS256
-	default:
-		return nil, errors.New("JWT_SECRET must be at least 32 bytes")
-	}
-	return &Service{users: store, apiKey: []byte(apiKey), key: []byte(jwtSecret), method: method}, nil
+type Sessions interface {
+	Issue(username string, issuedAt, expiresAt time.Time) (string, error)
+	Valid(token string) bool
+}
+
+type Service struct {
+	users     Repository
+	passwords Passwords
+	sessions  Sessions
+	apiKey    []byte
+}
+
+func New(users Repository, passwords Passwords, sessions Sessions, apiKey string) *Service {
+	return &Service{users: users, passwords: passwords, sessions: sessions, apiKey: []byte(apiKey)}
 }
 
 func (a *Service) Bootstrap(ctx context.Context, username, password string) error {
@@ -59,11 +51,11 @@ func (a *Service) Bootstrap(ctx context.Context, username, password string) erro
 	if strings.TrimSpace(password) == "" {
 		return errors.New("bootstrap password must be set")
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := a.passwords.Hash(password)
 	if err != nil {
 		return err
 	}
-	return a.users.CreateIfMissing(ctx, username, string(hash))
+	return a.users.CreateIfMissing(ctx, username, hash)
 }
 
 func (a *Service) Login(ctx context.Context, username, password string) (string, error) {
@@ -71,12 +63,11 @@ func (a *Service) Login(ctx context.Context, username, password string) (string,
 	if err != nil {
 		return "", err
 	}
-	if !found || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+	if !found || !a.passwords.Matches(hash, password) {
 		return "", ErrInvalidCredentials
 	}
 	now := time.Now()
-	claims := jwt.RegisteredClaims{Subject: username, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(12 * time.Hour))}
-	token, err := jwt.NewWithClaims(a.method, claims).SignedString(a.key)
+	token, err := a.sessions.Issue(username, now, now.Add(12*time.Hour))
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrIssueToken, err)
 	}
@@ -92,14 +83,10 @@ const (
 )
 
 func (a *Service) Identify(tokenString, apiKey string) Role {
-	if tokenString != "" {
-		var claims jwt.RegisteredClaims
-		token, err := jwt.ParseWithClaims(tokenString, &claims, func(*jwt.Token) (any, error) { return a.key, nil }, jwt.WithValidMethods([]string{a.method.Alg()}))
-		if err == nil && token.Valid && claims.Subject != "" && claims.ExpiresAt != nil {
-			return Administrator
-		}
+	if tokenString != "" && a.sessions.Valid(tokenString) {
+		return Administrator
 	}
-	if subtle.ConstantTimeCompare([]byte(apiKey), a.apiKey) == 1 {
+	if apiKey != "" && subtle.ConstantTimeCompare([]byte(apiKey), a.apiKey) == 1 {
 		return Parser
 	}
 	return Anonymous

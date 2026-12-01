@@ -3,12 +3,8 @@ package auth
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/golang-jwt/jwt/v4"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type memoryUsers map[string]string
@@ -26,71 +22,67 @@ func (m memoryUsers) CreateIfMissing(_ context.Context, username, hash string) e
 	return nil
 }
 
+type testPasswords struct{}
+
+func (testPasswords) Hash(password string) (string, error) { return "hash-" + password, nil }
+func (testPasswords) Matches(hash, password string) bool   { return hash == "hash-"+password }
+
+type testSessions struct {
+	issue func(string, time.Time, time.Time) (string, error)
+}
+
+func (s testSessions) Issue(name string, start, end time.Time) (string, error) {
+	return s.issue(name, start, end)
+}
+func (testSessions) Valid(token string) bool { return token == "session" }
+
 func TestBootstrapKeepsExistingPassword(t *testing.T) {
 	users := memoryUsers{}
-	svc, err := New(users, "service-key", strings.Repeat("x", 32))
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := New(users, testPasswords{}, testSessions{}, "service-key")
 	if err := svc.Bootstrap(t.Context(), "editor", "first-password"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Bootstrap(t.Context(), "editor", "different-password"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(users["editor"]), []byte("first-password")); err != nil {
-		t.Fatal(err)
+	if users["editor"] != "hash-first-password" {
+		t.Fatal("bootstrap replaced the existing hash")
 	}
 	for _, tc := range []struct{ user, password string }{{"editor", "different-password"}, {"missing", "first-password"}} {
 		if _, err := svc.Login(t.Context(), tc.user, tc.password); !errors.Is(err, ErrInvalidCredentials) {
-			t.Fatalf("login error = %v", err)
+			t.Errorf("login error = %v", err)
 		}
 	}
 }
 
-func TestSessionClaimsAndRoles(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte("test-password"), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
+func TestIssueSession(t *testing.T) {
+	var signErr error
+	svc := New(memoryUsers{"editor": "hash-password"}, testPasswords{}, testSessions{issue: func(user string, start, end time.Time) (string, error) {
+		if user != "editor" || end.Sub(start) != 12*time.Hour {
+			t.Error("wrong session owner or duration")
+		}
+		return "session", signErr
+	}}, "service-key")
+	if token, err := svc.Login(t.Context(), "editor", "password"); err != nil || token != "session" {
+		t.Fatalf("login error %v, token issued %v", err, token != "")
 	}
+	signErr = errors.New("signing failed")
+	if _, err := svc.Login(t.Context(), "editor", "password"); !errors.Is(err, ErrIssueToken) {
+		t.Errorf("signing error = %v", err)
+	}
+}
+
+func TestRolePriority(t *testing.T) {
+	svc := New(memoryUsers{}, testPasswords{}, testSessions{}, "service-key")
 	for _, tc := range []struct {
-		length int
-		alg    string
-	}{{32, "HS256"}, {48, "HS384"}, {64, "HS512"}} {
-		t.Run(tc.alg, func(t *testing.T) {
-			secret := strings.Repeat("x", tc.length)
-			svc, err := New(memoryUsers{"editor": string(hash)}, "service-key", secret)
-			if err != nil {
-				t.Fatal(err)
-			}
-			session, err := svc.Login(t.Context(), "editor", "test-password")
-			if err != nil {
-				t.Fatal(err)
-			}
-			var claims jwt.RegisteredClaims
-			token, err := jwt.ParseWithClaims(session, &claims, func(*jwt.Token) (any, error) { return []byte(secret), nil }, jwt.WithValidMethods([]string{tc.alg}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !token.Valid || claims.Subject != "editor" || claims.ExpiresAt.Sub(claims.IssuedAt.Time) != 12*time.Hour {
-				t.Fatal("unexpected session claims")
-			}
-			for _, test := range []struct {
-				token, key string
-				want       Role
-			}{{"", "", Anonymous}, {"", "service-key", Parser}, {session, "", Administrator}, {session, "service-key", Administrator}} {
-				if got := svc.Identify(test.token, test.key); got != test.want {
-					t.Errorf("role = %d, want %d", got, test.want)
-				}
-			}
-			claims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(-time.Hour))
-			expired, err := jwt.NewWithClaims(token.Method, claims).SignedString([]byte(secret))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := svc.Identify(expired, ""); got != Anonymous {
-				t.Errorf("expired session role = %d", got)
-			}
-		})
+		token, key string
+		want       Role
+	}{
+		{"", "", Anonymous}, {"", "service-key", Parser}, {"session", "", Administrator},
+		{"session", "service-key", Administrator}, {"expired", "", Anonymous}, {"expired", "service-key", Parser},
+	} {
+		if got := svc.Identify(tc.token, tc.key); got != tc.want {
+			t.Errorf("role = %d, want %d", got, tc.want)
+		}
 	}
 }

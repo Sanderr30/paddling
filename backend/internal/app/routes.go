@@ -1,9 +1,12 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 
+	authadapter "github.com/Sanderr30/paddling/backend/internal/adapter/auth"
 	imagesadapter "github.com/Sanderr30/paddling/backend/internal/adapter/images"
 	authcontroller "github.com/Sanderr30/paddling/backend/internal/controller/auth"
 	"github.com/Sanderr30/paddling/backend/internal/controller/frontend"
@@ -21,7 +24,14 @@ import (
 )
 
 func newAuth(queries *sqlc.Queries, apiKey, jwtSecret string) (*authusecase.Service, error) {
-	return authusecase.New(authrepo.New(queries), apiKey, jwtSecret)
+	if apiKey == "" {
+		return nil, errors.New("API_KEY must be configured")
+	}
+	sessions, err := authadapter.NewJWT(jwtSecret)
+	if err != nil {
+		return nil, fmt.Errorf("JWT_SECRET %w", err)
+	}
+	return authusecase.New(authrepo.New(queries), authadapter.BCrypt{}, sessions, apiKey), nil
 }
 
 func newHandler(queries *sqlc.Queries, access *authusecase.Service, static *os.Root) http.Handler {
