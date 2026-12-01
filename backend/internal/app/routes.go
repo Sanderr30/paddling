@@ -6,6 +6,7 @@ import (
 
 	imagesadapter "github.com/Sanderr30/paddling/backend/internal/adapter/images"
 	authcontroller "github.com/Sanderr30/paddling/backend/internal/controller/auth"
+	"github.com/Sanderr30/paddling/backend/internal/controller/frontend"
 	imagescontroller "github.com/Sanderr30/paddling/backend/internal/controller/images"
 	newscontroller "github.com/Sanderr30/paddling/backend/internal/controller/news"
 	sourcescontroller "github.com/Sanderr30/paddling/backend/internal/controller/sources"
@@ -39,8 +40,6 @@ func newHandler(queries *sqlc.Queries, access *authusecase.Service, static *os.R
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	root.Handle("/api", api)
-	frontend := http.NewServeMux()
-	frontend.HandleFunc("GET /", serveStatic(static))
-	root.Handle("/", frontend)
+	root.Handle("/", frontend.Handler(static))
 	return root
 }
