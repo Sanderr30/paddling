@@ -65,7 +65,7 @@ func testGuard(role string) httpapi.Guard {
 
 func testMux(s store) *http.ServeMux {
 	mux := http.NewServeMux()
-	handler{s}.routes(mux, testGuard("admin"), testGuard("service"))
+	handler{news: service{store: s}}.routes(mux, testGuard("admin"), testGuard("service"))
 	return mux
 }
 
@@ -75,6 +75,26 @@ func request(mux *http.ServeMux, method, url, role, body string) *httptest.Respo
 	r.Header.Set("Role", role)
 	mux.ServeHTTP(w, r)
 	return w
+}
+
+func TestNewsUseCasesWithoutHTTP(t *testing.T) {
+	repo := new(stubStore)
+	s := service{store: repo}
+	if _, err := s.List(t.Context(), listQuery{Category: " ROUTES ", Limit: 3, Offset: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.query != (listQuery{Category: "ROUTES", Limit: 3, Offset: 3}) {
+		t.Fatalf("repository received %+v", repo.query)
+	}
+
+	s = service{} // Invalid input must be rejected before reaching storage.
+	var invalid validationError
+	if _, err := s.Ingest(t.Context(), incoming{}); !errors.As(err, &invalid) || !strings.Contains(invalid.Error(), "sourceId") {
+		t.Fatalf("ingest error: %v", err)
+	}
+	if _, err := s.Update(t.Context(), uuid.New(), editable{Title: "Title", Category: "invalid"}); !errors.As(err, &invalid) {
+		t.Fatalf("update error: %v", err)
+	}
 }
 
 func TestFeed(t *testing.T) {
