@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,13 +78,21 @@ func request(mux *http.ServeMux, method, url, role, body string) *httptest.Respo
 }
 
 func TestFeed(t *testing.T) {
-	s := &stubStore{result: item{Category: "water_levels", PublishedAt: time.Unix(0, 0).UTC(), Published: true}}
+	id := uuid.New()
+	s := &stubStore{result: item{ID: id, Title: "River news", URL: "https://test.example/story",
+		Category: "water_levels", PublishedAt: time.Unix(0, 0).UTC(), Summary: "A summary", Published: true}}
+	wantBody := map[string]any{"id": id.String(), "title": "River news", "url": "https://test.example/story",
+		"category": "water_levels", "publishedAt": "1970-01-01T00:00:00Z", "summary": "A summary",
+		"imageUrl": nil, "published": true}
 	mux := testMux(s)
 	tests := []struct {
 		url, role string
 		want      listQuery
 	}{
 		{"/api/news", "", listQuery{Limit: 20}},
+		{"/api/news?offset=-1", "", listQuery{Limit: 20}},
+		{"/api/news?limit=80000", "", listQuery{Limit: 80000}},
+		{"/api/news/all?limit=20&offset=-19", "admin", listQuery{All: true, Limit: 20}},
 		{"/api/news/all?category=WATER_LEVELS&limit=5&offset=8", "admin", listQuery{All: true, Category: "WATER_LEVELS", Limit: 5, Offset: 5}},
 	}
 	for _, tc := range tests {
@@ -96,8 +105,7 @@ func TestFeed(t *testing.T) {
 			t.Fatalf("invalid feed: %s", w.Body)
 		}
 		row := body[0]
-		image, ok := row["imageUrl"]
-		if len(row) != 8 || !ok || image != nil || row["category"] != "water_levels" || row["published"] != true || row["publishedAt"] != "1970-01-01T00:00:00Z" {
+		if !maps.Equal(row, wantBody) {
 			t.Fatalf("wrong response fields: %v", row)
 		}
 	}
@@ -118,7 +126,7 @@ func TestValidationAndGuards(t *testing.T) {
 		{"GET", "/api/news?category=routes", "", "", 400},
 		{"GET", "/api/news?offset=2147483648", "", "", 400},
 		{"GET", "/api/news?limit=0", "", "", 400},
-		{"GET", "/api/news?offset=-1", "", "", 400},
+		{"GET", "/api/news?offset=-20", "", "", 400},
 		{"PUT", "/api/news/no-id", "admin", "{}", 400},
 		{"PUT", "/api/news/" + id, "admin", `{"title":" ","category":"GENERAL"}`, 400},
 		{"PUT", "/api/news/" + id, "admin", `{"title":"A","category":"GEN"}`, 400},
@@ -241,8 +249,27 @@ func TestPostgresNews(t *testing.T) {
 	if !saved.Published || saved.Category != "water_levels" || saved.ImageURL != nil || saved.PublishedAt.Location() != time.UTC || !saved.PublishedAt.Equal(publishedAt) {
 		t.Fatalf("saved: %+v", saved)
 	}
+	updatedAt := func() time.Time {
+		t.Helper()
+		var ts time.Time
+		if err := pool.QueryRow(ctx, "SELECT updated_at FROM news WHERE id=$1", saved.ID).Scan(&ts); err != nil {
+			t.Fatal(err)
+		}
+		return ts
+	}
+	initialStamp := updatedAt()
 	if _, err := store.SetPublished(ctx, saved.ID, false); err != nil {
 		t.Fatal(err)
+	}
+	moderatedStamp := updatedAt()
+	if !moderatedStamp.After(initialStamp) {
+		t.Fatalf("moderation did not advance timestamp: %v -> %v", initialStamp, moderatedStamp)
+	}
+	if _, err := store.SetPublished(ctx, saved.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if after := updatedAt(); !after.Equal(moderatedStamp) {
+		t.Fatalf("timestamp changed on repeat moderation: %v -> %v", moderatedStamp, after)
 	}
 	unknown := uuid.New()
 	v.SourceID = &unknown
@@ -251,15 +278,29 @@ func TestPostgresNews(t *testing.T) {
 	if err != nil || again.ID != saved.ID || again.Title != "First" || again.Published {
 		t.Fatalf("duplicate changed original: %+v %v", again, err)
 	}
+	if after := updatedAt(); !after.Equal(moderatedStamp) {
+		t.Fatalf("timestamp changed on duplicate import: %v -> %v", moderatedStamp, after)
+	}
 	v.URL = "https://test.example/another"
 	_, err = store.Ingest(ctx, v)
 	var missing notFound
 	if !errors.As(err, &missing) {
 		t.Fatalf("unknown source: %v", err)
 	}
-	edited, err := store.Update(ctx, saved.ID, editable{Title: "Edited", Category: "GEAR", Summary: "description"})
+	revision := editable{Title: "Edited", Category: "GEAR", Summary: "description"}
+	edited, err := store.Update(ctx, saved.ID, revision)
 	if err != nil || edited.Published || edited.URL != saved.URL || edited.Category != "gear" {
 		t.Fatalf("edit: %+v %v", edited, err)
+	}
+	editedStamp := updatedAt()
+	if !editedStamp.After(moderatedStamp) {
+		t.Fatalf("edit did not advance timestamp: %v -> %v", moderatedStamp, editedStamp)
+	}
+	if _, err := store.Update(ctx, saved.ID, revision); err != nil {
+		t.Fatal(err)
+	}
+	if after := updatedAt(); !after.Equal(editedStamp) {
+		t.Fatalf("timestamp changed on repeat edit: %v -> %v", editedStamp, after)
 	}
 	public, err := store.List(ctx, listQuery{Limit: 20})
 	if err != nil || public == nil || len(public) != 0 {

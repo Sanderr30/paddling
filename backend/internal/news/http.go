@@ -94,12 +94,14 @@ func (h handler) list(all bool) http.HandlerFunc {
 			return
 		}
 		offset, err := queryInt(q.Get("offset"), 0)
-		if err != nil || offset < 0 {
-			httpapi.Error(w, http.StatusBadRequest, "offset должен быть неотрицательным целым числом")
+		// PageRequest.of(offset / limit, limit) truncates towards zero. Even
+		// negative offsets smaller than one page in magnitude select page zero.
+		pageOffset := offset / limit * limit
+		if err != nil || pageOffset < 0 {
+			httpapi.Error(w, http.StatusBadRequest, "Некорректное смещение страницы")
 			return
 		}
-		// The existing Spring feed uses PageRequest.of(offset / limit, limit).
-		rows, err := h.store.List(r.Context(), listQuery{all, category, limit, offset / limit * limit})
+		rows, err := h.store.List(r.Context(), listQuery{all, category, limit, pageOffset})
 		if err != nil {
 			writeError(w, err)
 			return
