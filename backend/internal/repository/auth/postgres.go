@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 )
 
 type Repository struct {

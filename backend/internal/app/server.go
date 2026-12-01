@@ -10,9 +10,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Sanderr30/paddling/backend/internal/config"
 	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func Run(ctx context.Context) error {

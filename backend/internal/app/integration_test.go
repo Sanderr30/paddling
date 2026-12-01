@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sanderr30/paddling/backend/internal/repository/sqlc"
 )
 
 // Each run owns a new schema. Queries and application bootstrap see only this
